@@ -200,5 +200,5 @@ dialog .section-title>button.quiet:hover:not(:disabled){background:#303741;color
 }
 
 /* Account card margin ratio severity. */
-.account-summary .warning{color:#e5bc42}
+.account-summary .warning,.positions-table .warning{color:#e5bc42}
 .account-summary b[title]{cursor:help;text-decoration:underline dotted}
