@@ -43,15 +43,15 @@ func TestPositionLossReminderBackoff(t *testing.T) {
 			t.Fatalf("minute %d: got %d queued reminders, want %d; err=%v", minute, got, want, err)
 		}
 	}
-	check(0, "-80", 0)
-	check(1, "-81", 1)
-	check(2, "-79", 1)
-	check(3, "-81", 1)
-	check(4, "-81", 2)
-	check(9, "-81", 2)
-	check(10, "-81", 3)
-	check(13, "-80", 3)
-	check(14, "-81", 4)
+	check(0, "-60", 0)
+	check(1, "-61", 1)
+	check(2, "-59", 1)
+	check(3, "-61", 1)
+	check(4, "-61", 2)
+	check(9, "-61", 2)
+	check(10, "-61", 3)
+	check(13, "-60", 3)
+	check(14, "-61", 4)
 	position.Amount = "-1"
-	check(15, "-81", 5)
+	check(15, "-61", 5)
 }

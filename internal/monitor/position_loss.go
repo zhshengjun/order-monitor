@@ -10,6 +10,7 @@ import (
 	"order-monitor/internal/store"
 )
 
+const positionLossThreshold = 60
 const positionLossInitialDelay = 3 * time.Minute
 const positionLossMaxDelay = 60 * time.Minute
 
@@ -44,7 +45,7 @@ func (s *Service) checkPositionLosses(ctx context.Context, tx *sql.Tx, id int64,
 			continue
 		}
 		ratio := new(big.Rat).Quo(pnl, margin)
-		if ratio.Cmp(big.NewRat(-4, 5)) >= 0 {
+		if ratio.Cmp(big.NewRat(-positionLossThreshold, 100)) >= 0 {
 			continue
 		}
 		old := previous[key]
@@ -58,7 +59,7 @@ func (s *Service) checkPositionLosses(ctx context.Context, tx *sql.Tx, id int64,
 			delay = min(oldDelay*2, positionLossMaxDelay.Milliseconds())
 		}
 		percent := ratio.Mul(ratio, big.NewRat(100, 1)).FloatString(2)
-		message := fmt.Sprintf("%s %s 未实现盈亏比例为 %s%%，亏损已超过 80%%。请关注仓位并控制风险。", position.Symbol, side, percent)
+		message := fmt.Sprintf("%s %s 未实现盈亏比例为 %s%%，亏损已超过 %d%%。请关注仓位并控制风险。", position.Symbol, side, percent, positionLossThreshold)
 		if err := s.writeRiskEvent(ctx, tx, id, name, "position_loss", message, now); err != nil {
 			return err
 		}
