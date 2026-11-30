@@ -100,7 +100,7 @@ func int64Slice(values []int64) []any {
 }
 
 func notificationText(name, kind string, stamp int64, body map[string]any) (string, string) {
-	labels := map[string]string{"copy": "跟单结果", "margin": "保证金风险", "order": "交易操作", "transfer": "资金划转", "alert": "告警"}
+	labels := map[string]string{"copy": "跟单结果", "margin": "保证金风险", "position_loss": "持仓亏损提醒", "order": "交易操作", "transfer": "资金划转", "alert": "告警"}
 	title := name + " · " + labels[kind]
 	value := func(key string) string {
 		v := body[key]

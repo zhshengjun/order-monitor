@@ -104,6 +104,10 @@ CREATE TABLE IF NOT EXISTS close_watch (
 CREATE TABLE IF NOT EXISTS margin_alert_state (
   account_id INTEGER NOT NULL, risk_key TEXT NOT NULL, active INTEGER NOT NULL,
   PRIMARY KEY(account_id, risk_key));
+CREATE TABLE IF NOT EXISTS position_loss_alert_state (
+  account_id INTEGER NOT NULL REFERENCES futures_accounts(id) ON DELETE CASCADE,
+  risk_key TEXT NOT NULL, last_alert INTEGER NOT NULL, delay_ms INTEGER NOT NULL,
+  PRIMARY KEY(account_id, risk_key));
 CREATE TABLE IF NOT EXISTS outbox (
   id INTEGER PRIMARY KEY AUTOINCREMENT, event INTEGER NOT NULL, channel TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,

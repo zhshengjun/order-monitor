@@ -21,6 +21,8 @@ type riskPosition struct {
 	Maintenance    string `json:"maintMargin"`
 	IsolatedMargin string `json:"isolatedMargin"`
 	Asset          string `json:"marginAsset"`
+	InitialMargin  string `json:"positionInitialMargin"`
+	UnrealizedPnL  string `json:"unRealizedProfit"`
 }
 type marginAccount struct {
 	Multi     *bool  `json:"multiAssetsMargin"`
@@ -92,11 +94,15 @@ func marginRisks(account marginAccount, positions []riskPosition) (map[string]ma
 	return risks, nil
 }
 func (s *Service) writeMarginEvent(ctx context.Context, tx *sql.Tx, id int64, name, message string) error {
+	return s.writeRiskEvent(ctx, tx, id, name, "margin", message, time.Now())
+}
+
+func (s *Service) writeRiskEvent(ctx context.Context, tx *sql.Tx, id int64, name, kind, message string, now time.Time) error {
 	body, err := json.Marshal(map[string]string{"message": message, "severity": store.SeverityCritical})
 	if err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, "INSERT INTO events(target,name,kind,body,stamp,historical) VALUES(?,?,'margin',?,?,0)", fmt.Sprintf("margin:%d", id), name, string(body), time.Now().UnixMilli())
+	res, err := tx.ExecContext(ctx, "INSERT INTO events(target,name,kind,body,stamp,historical) VALUES(?,?,?,?,?,0)", fmt.Sprintf("%s:%d", kind, id), name, kind, string(body), now.UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -119,10 +125,7 @@ func (s *Service) checkMargin(ctx context.Context, id int64, name, key, secret s
 	if err = c.Request(ctx, http.MethodGet, "/fapi/v3/positionRisk", nil, true, &positions); err != nil {
 		return err
 	}
-	risks, err := marginRisks(account, positions)
-	if err != nil {
-		return err
-	}
+	risks, marginErr := marginRisks(account, positions)
 	tx, err := s.DB().BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -140,11 +143,23 @@ func (s *Service) checkMargin(ctx context.Context, id int64, name, key, secret s
 		return err
 	}
 	if settings["telegram_enabled"] != true && settings["bark_enabled"] != true {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM position_loss_alert_state WHERE account_id=?", id); err != nil {
+			return err
+		}
+		if marginErr != nil {
+			return errors.Join(marginErr, tx.Commit())
+		}
 		_, err = tx.ExecContext(ctx, "DELETE FROM margin_alert_state WHERE account_id=?", id)
 		if err != nil {
 			return err
 		}
 		return tx.Commit()
+	}
+	if err = s.checkPositionLosses(ctx, tx, id, name, positions, time.Now()); err != nil {
+		return err
+	}
+	if marginErr != nil {
+		return errors.Join(marginErr, tx.Commit())
 	}
 	old, err := store.DashboardRows(ctx, tx, "SELECT risk_key,active FROM margin_alert_state WHERE account_id=?", id)
 	if err != nil {
