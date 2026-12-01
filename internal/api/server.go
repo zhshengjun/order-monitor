@@ -1,9 +1,6 @@
 package api
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -23,9 +20,7 @@ import (
 )
 
 func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange.LeaderClient, leaderErr error, token string, secure bool, history *monitor.HistoryWorker) http.Handler {
-	mac := hmac.New(sha256.New, []byte(token))
-	mac.Write([]byte("order-monitor-session-v1"))
-	session := hex.EncodeToString(mac.Sum(nil))
+	login := adminLogin{db: core.DB(), initialToken: token}
 	mux := http.NewServeMux()
 	reply := func(w http.ResponseWriter, status int, data any) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -36,10 +31,7 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 	fail := func(w http.ResponseWriter, status int, message string) {
 		reply(w, status, map[string]string{"error": message})
 	}
-	auth := func(r *http.Request) bool {
-		cookie, err := r.Cookie("om_session")
-		return err == nil && hmac.Equal([]byte(cookie.Value), []byte(session))
-	}
+	auth := login.authenticated
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, map[string]bool{"ok": true}) })
 	for path, file := range map[string]string{"/{$}": "index.html", "/app.js": "app.js", "/style.css": "style.css"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
@@ -256,7 +248,7 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 		}
 		reply(w, 200, result)
 	})
-	for _, path := range []string{"/api/login", "/api/logout", "/api/toggle", "/api/leader-notifications", "/api/copy-binding", "/api/copy-multiplier", "/api/copy-live", "/api/virtual-session", "/api/targets", "/api/display-order", "/api/futures-account", "/api/settings", "/api/leader-history-refresh", "/api/delete-target", "/api/delete-account", "/api/test-notification", "/api/resolve-copy-task", "/api/copy-position", "/api/risk-breaker"} {
+	for _, path := range []string{"/api/login", "/api/logout", "/api/login-token", "/api/toggle", "/api/leader-notifications", "/api/copy-binding", "/api/copy-multiplier", "/api/copy-live", "/api/virtual-session", "/api/targets", "/api/display-order", "/api/futures-account", "/api/settings", "/api/leader-history-refresh", "/api/delete-target", "/api/delete-account", "/api/test-notification", "/api/resolve-copy-task", "/api/copy-position", "/api/risk-breaker"} {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
 			if origin := r.Header.Get("Origin"); origin != "" {
 				u, err := url.Parse(origin)
@@ -279,12 +271,17 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 			cookie := &http.Cookie{Name: "om_session", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: secure}
 			if path == "/api/login" {
 				input, _ := body["token"].(string)
-				if !hmac.Equal([]byte(input), []byte(token)) {
+				state, err := login.state(r.Context())
+				if err != nil {
+					fail(w, 500, "登录暂不可用")
+					return
+				}
+				if !login.validToken(state, input) {
 					time.Sleep(500 * time.Millisecond)
 					fail(w, 401, "访问口令错误")
 					return
 				}
-				cookie.Value = session
+				cookie.Value = login.session(state)
 			} else {
 				if !auth(r) {
 					fail(w, 401, "请先登录")
@@ -293,6 +290,22 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 				if path != "/api/logout" {
 					var operationErr error
 					switch path {
+					case "/api/login-token":
+						current, _ := body["current_token"].(string)
+						next, _ := body["new_token"].(string)
+						if err := login.rotate(r, current, next); err != nil {
+							var invalid store.InputError
+							if errors.As(err, &invalid) {
+								fail(w, 400, invalid.Error())
+							} else {
+								fail(w, 500, "登录 Token 保存失败")
+							}
+							return
+						}
+						cookie.MaxAge = -1
+						http.SetCookie(w, cookie)
+						reply(w, 200, map[string]bool{"ok": true})
+						return
 					case "/api/resolve-copy-task":
 						var request struct {
 							ID int64 `json:"id"`

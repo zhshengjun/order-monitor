@@ -38,6 +38,20 @@ ssh -L 8080:127.0.0.1:8080 user@your-server
 
 若需要公开访问，使用 HTTPS 反向代理并设置 `COOKIE_SECURE=1`。不要把访问口令或通知密钥提交到 Git。SQLite 数据卷含通知凭证，需要保护访问权限。
 
+### 修改或重置登录 Token
+
+登录后进入「设置 → 登录 Token」，输入当前 Token 和新 Token。保存后需重新登录，其他已登录会话也会失效。新 Token 随 SQLite 数据卷保存。服务重启时请继续使用原来的 `ADMIN_TOKEN` 环境变量作为校验密钥。
+
+如果忘记登录 Token，在服务器上将 `.env` 的 `ADMIN_TOKEN` 设置为新的随机口令后执行：
+
+```sh
+docker compose stop order-monitor
+docker compose run --rm --no-deps order-monitor /app/order-monitor --reset-admin-token
+docker compose up -d order-monitor
+```
+
+随后使用新设置的 `ADMIN_TOKEN` 登录。直接运行二进制时，停止服务后用相同的 `DATABASE_PATH` 和新的 `ADMIN_TOKEN` 执行 `order-monitor --reset-admin-token`，再重启服务。
+
 ### 使用自动构建镜像
 
 `main` 分支 push 只发布 `linux/amd64`；`v*` tag 会同时发布 `linux/amd64` 和 `linux/arm64`。手动运行 Actions 默认按 amd64 发布。

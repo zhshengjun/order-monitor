@@ -82,7 +82,26 @@ function openRecords(type,id,name){recordScope={type,id:String(id)};page=1;$('#r
 function eventRow(e){const b=e.body;const time=`<td>${esc(date(e.stamp))}<small>${esc(e.name)}${e.historical?' · 历史基线':''}</small>${e.kind==='order'?`<small>发现延迟 ${formatDiscovery(e.discovery_delay_ms)}</small>`:''}</td>`;if(e.kind==='copy')return `<tr>${time}<td>跟单结果</td><td colspan="5">${esc(b.message)}</td></tr>`;if(e.kind==='order'){const pnl=b.direction==='开多'||b.direction==='开空'?'-':b.totalPnl;const pnlClass=pnl==null||pnl===''||pnl==='-'?'':Number(pnl)<0?'negative':'positive';return `<tr>${time}<td><strong>${esc(b.symbol)}</strong><small>${esc(b.type)}${b.updated?' · 记录更新':''}</small></td><td>${directionTag(b.direction,b.positionSide)}</td><td>${fmt(b.executedQty,8)}<small>${esc(b.baseAsset)}</small></td><td>${formatPrice(b.avgPrice)}</td><td>${formatMoney(b.notional)}<small>${esc(b.quoteAsset)}</small></td><td class="${pnlClass}">${pnl==null||pnl===''?'—':esc(pnl)}</td></tr>`;}
 const label={LEAD_WITHDRAW:'转出',LEAD_DEPOSIT:'转入',LEAD_INVEST:'初始投入'}[b.transType]||b.transType;return `<tr>${time}<td>${esc(b.coin)}<small>资金划转</small></td><td><span class="tag">${esc(label)}</span></td><td>—</td><td>—</td><td>${formatMoney(b.amount)}<small>${esc(b.coin)}</small></td><td>${esc(b.from)}<small>→ ${esc(b.to)}</small></td></tr>`}
 $('#login-form').addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/login',{token:$('#token').value});$('#token').value='';$('#login').hidden=true;$('#dashboard').hidden=false;settingsLoaded=false;await refresh()}catch(e){toast(e.message)}});
-$('#logout').addEventListener('click',async()=>{await api('/api/logout',{});snapshotCache.clear();selectedAccountId=null;$('#dashboard').hidden=true;$('#login').hidden=false});
+function showLogin(){snapshotCache.clear();selectedAccountId=null;$('#dashboard').hidden=true;$('#login').hidden=false}
+$('#logout').addEventListener('click',async()=>{await api('/api/logout',{});showLogin()});
+const loginTokenForm=$('#login-token-form'),loginTokenDialog=$('#login-token-dialog');
+$('#open-login-token').addEventListener('click',()=>{loginTokenForm.reset();loginTokenDialog.showModal()});
+$('#close-login-token').addEventListener('click',()=>loginTokenDialog.close());
+loginTokenDialog.addEventListener('close',()=>loginTokenForm.reset());
+loginTokenForm.addEventListener('submit',async e=>{
+ e.preventDefault();
+ const {current_token,new_token,confirm_token}=loginTokenForm.elements;
+ if(new_token.value!==confirm_token.value){toast('两次输入的新 Token 不一致');return}
+ const submit=loginTokenForm.querySelector('button[type="submit"]');
+ submit.disabled=true;
+ try{
+  await api('/api/login-token',{current_token:current_token.value,new_token:new_token.value});
+  loginTokenDialog.close();showLogin();toast('Token 已修改，请使用新 Token 登录');
+ }catch(err){
+  if($('#login').hidden===false)loginTokenDialog.close();
+  toast(err.message);
+ }finally{submit.disabled=false}
+});
 document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b===button));$('#overview').hidden=button.dataset.tab!=='overview';$('#settings').hidden=button.dataset.tab!=='settings'}));
 setupOrdering('#targets');setupOrdering('#account-list');
 $('#targets').addEventListener('click',async e=>{

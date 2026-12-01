@@ -25,7 +25,7 @@ func env(key, fallback string) string {
 	}
 	return fallback
 }
-func Run() error {
+func Run(resetToken bool) error {
 	token := os.Getenv("ADMIN_TOKEN")
 	if len(token) < 16 {
 		return errors.New("请设置至少 16 位的 ADMIN_TOKEN 环境变量")
@@ -54,6 +54,9 @@ func Run() error {
 	defer core.Close()
 	if err = core.InitializeMonitorTables(ctx); err != nil {
 		return err
+	}
+	if resetToken {
+		return api.ResetAdminToken(ctx, core.DB(), token)
 	}
 	leader, err := exchange.NewLeaderClient(&http.Client{Timeout: 20 * time.Second}, strings.TrimRight(env("BINANCE_BASE_URL", "https://www.binance.com"), "/"))
 	if err != nil {
