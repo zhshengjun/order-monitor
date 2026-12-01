@@ -251,7 +251,7 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 		}
 		reply(w, 200, result)
 	})
-	for _, path := range []string{"/api/login", "/api/logout", "/api/toggle", "/api/copy-binding", "/api/copy-multiplier", "/api/copy-live", "/api/virtual-session", "/api/targets", "/api/display-order", "/api/futures-account", "/api/settings", "/api/leader-history-refresh", "/api/delete-target", "/api/delete-account", "/api/test-notification", "/api/resolve-copy-task", "/api/copy-position", "/api/risk-breaker"} {
+	for _, path := range []string{"/api/login", "/api/logout", "/api/toggle", "/api/leader-notifications", "/api/copy-binding", "/api/copy-multiplier", "/api/copy-live", "/api/virtual-session", "/api/targets", "/api/display-order", "/api/futures-account", "/api/settings", "/api/leader-history-refresh", "/api/delete-target", "/api/delete-account", "/api/test-notification", "/api/resolve-copy-task", "/api/copy-position", "/api/risk-breaker"} {
 		mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
 			if origin := r.Header.Get("Origin"); origin != "" {
 				u, err := url.Parse(origin)

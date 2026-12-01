@@ -38,7 +38,9 @@ func QueueEventSeverity(ctx context.Context, tx *sql.Tx, event int64, severity s
 		if SeverityRank(severity) < SeverityRank(minimum) {
 			continue
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO outbox(event,channel) VALUES(?,?)", event, channel); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO outbox(event,channel) SELECT ?,?
+			WHERE NOT EXISTS (SELECT 1 FROM events e JOIN targets t ON t.id=e.target
+				WHERE e.id=? AND e.kind IN ('order','copy') AND t.notifications_enabled=0)`, event, channel, event); err != nil {
 			return err
 		}
 	}

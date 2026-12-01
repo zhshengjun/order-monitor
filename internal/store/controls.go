@@ -30,6 +30,29 @@ func (s *SQLiteStore) ApplyControl(ctx context.Context, path string, in ControlI
 		return err
 	}
 	defer tx.Rollback()
+	if path == "/api/leader-notifications" {
+		if in.Enabled == nil {
+			return InputError("enabled 必须是布尔值")
+		}
+		result, err := tx.ExecContext(ctx, "UPDATE targets SET notifications_enabled=? WHERE id=?", *in.Enabled, in.ID)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return InputError("带单员不存在")
+		}
+		if !*in.Enabled {
+			if _, err := tx.ExecContext(ctx, `UPDATE outbox SET status='cancelled' WHERE status='pending'
+				AND event IN (SELECT id FROM events WHERE target=? AND kind IN ('order','copy'))`, in.ID); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
+	}
 	if path == "/api/toggle" {
 		if in.Enabled == nil {
 			return InputError("enabled 必须是布尔值")
