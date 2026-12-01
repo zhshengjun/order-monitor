@@ -178,7 +178,12 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 				return
 			}
 		}
-		result, err := service.Events(r.Context(), q.Get("target"), q.Get("kind"), page, limit)
+		kind, action := q.Get("kind"), q.Get("action")
+		if action != "" && (kind != "order" || (action != "open" && action != "close")) {
+			fail(w, 400, "开平仓筛选参数无效")
+			return
+		}
+		result, err := service.Events(r.Context(), q.Get("target"), kind, action, page, limit)
 		if err != nil {
 			fail(w, 500, "服务器处理失败")
 			return

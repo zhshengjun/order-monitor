@@ -148,6 +148,7 @@ dialog .section-title>button.quiet:hover:not(:disabled){background:#303741;color
 @media(max-width:700px){.leader-circle{height:164px}}
 .account-workspace>.inline-copy-records{margin:0;padding:18px;border:1px solid #343b44;border-radius:10px;background:#1e2329}
 @media(max-width:700px){.account-workspace>.inline-copy-records{padding:14px}}
+#selected-leader-orders .filters{align-items:center;margin-bottom:8px}
 #selected-leader-positions .leader-detail-table table{table-layout:fixed;min-width:770px}
 #selected-leader-positions th:nth-child(1){width:16%}#selected-leader-positions th:nth-child(2){width:8%}#selected-leader-positions th:nth-child(3){width:13%}#selected-leader-positions th:nth-child(4){width:16%}#selected-leader-positions th:nth-child(5){width:15%}#selected-leader-positions th:nth-child(6){width:17%}#selected-leader-positions th:nth-child(7){width:15%}
 @media(min-width:701px){.positions-panel .positions-table{table-layout:fixed;min-width:1000px}.positions-table th:nth-child(1){width:15%}.positions-table th:nth-child(2){width:7%}.positions-table th:nth-child(3){width:8%}.positions-table th:nth-child(4),.positions-table th:nth-child(5){width:12%}.positions-table th:nth-child(6){width:11%}.positions-table th:nth-child(7){width:10%}.positions-table th:nth-child(8){width:14%}.positions-table th:nth-child(9){width:11%}}

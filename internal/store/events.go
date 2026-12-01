@@ -8,7 +8,7 @@ import (
 	"strconv"
 )
 
-func (s *SQLiteStore) Events(ctx context.Context, target, kind string, page, limit int) (map[string]any, error) {
+func (s *SQLiteStore) Events(ctx context.Context, target, kind, action string, page, limit int) (map[string]any, error) {
 	page = max(1, min(page, 100000))
 	limit = max(1, min(limit, 50))
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -32,6 +32,16 @@ func (s *SQLiteStore) Events(ctx context.Context, target, kind string, page, lim
 				return nil, err
 			}
 			for _, body := range records {
+				switch action {
+				case "open":
+					if dir := direction(body); dir != "开多" && dir != "开空" {
+						continue
+					}
+				case "close":
+					if dir := direction(body); dir != "平多" && dir != "平空" {
+						continue
+					}
+				}
 				stamp, e := strconv.ParseInt(fmt.Sprint(body["orderTime"]), 10, 64)
 				if e != nil {
 					return nil, e
@@ -81,6 +91,12 @@ func (s *SQLiteStore) Events(ctx context.Context, target, kind string, page, lim
 		if kind != "" {
 			where += " AND kind=?"
 			args = append(args, kind)
+		}
+		if action != "" {
+			where += ` AND json_extract(body,'$.side') IN ('BUY','SELL')
+				AND json_extract(body,'$.positionSide') IN ('LONG','SHORT')
+				AND ((json_extract(body,'$.side')='BUY') = (json_extract(body,'$.positionSide')='LONG'))=?`
+			args = append(args, action == "open")
 		}
 		if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM events WHERE "+where, args...).Scan(&total); err != nil {
 			return nil, err

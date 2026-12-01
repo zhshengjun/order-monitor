@@ -24,13 +24,36 @@ func TestEventsHistoryAndAccountDeleteGuards(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := s.Events(ctx, "123", "order", 1, 10)
+	result, err := s.Events(ctx, "123", "order", "", 1, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rows := result["list"].([]map[string]any)
 	if len(rows) != 1 || rows[0]["body"].(map[string]any)["notional"] != "20" {
 		t.Fatalf("unexpected history %+v", result)
+	}
+	if _, err := s.DB().ExecContext(ctx, `INSERT INTO leader_history VALUES
+		('123','short-open',200,'{"symbol":"BTCUSDT","side":"SELL","positionSide":"SHORT","orderTime":200,"orderUpdateTime":200,"executedQty":"1","avgPrice":"10"}'),
+		('123','long-close',300,'{"symbol":"BTCUSDT","side":"SELL","positionSide":"LONG","orderTime":300,"orderUpdateTime":300,"executedQty":"1","avgPrice":"10"}'),
+		('123','short-close',400,'{"symbol":"BTCUSDT","side":"BUY","positionSide":"SHORT","orderTime":400,"orderUpdateTime":400,"executedQty":"1","avgPrice":"10"}')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		action string
+		page   int
+		want   string
+	}{
+		{"open", 1, "开空"}, {"open", 2, "开多"},
+		{"close", 1, "平空"}, {"close", 2, "平多"},
+	} {
+		result, err := s.Events(ctx, "123", "order", tc.action, tc.page, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := result["list"].([]map[string]any)
+		if result["total"] != 2 || len(list) != 1 || list[0]["body"].(map[string]any)["direction"] != tc.want {
+			t.Fatalf("unexpected %s page %d: %+v", tc.action, tc.page, result)
+		}
 	}
 	h := NewHistoryWorker(s, nil)
 	if err = h.Delete(ctx, false, int64(1), true, http.DefaultClient); err == nil {
