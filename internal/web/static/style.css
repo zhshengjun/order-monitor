@@ -234,3 +234,31 @@ dialog .section-title>button.quiet:hover:not(:disabled){background:#303741;color
 @media(max-width:360px){
  .account-tile .account-summary .account-funds b{font-size:11px}
 }
+
+@media(max-width:700px){
+ #overview .stats article{padding:7px 9px}
+ #overview .account-workspace{gap:10px;margin-top:10px}
+ .account-workspace .accounts-panel{padding:11px}
+ .accounts-panel>.section-title,.positions-header{margin-bottom:8px}
+ .account-workspace #account-list,.account-workspace #targets{margin-bottom:8px}
+ .account-tile{padding:10px}
+ .account-tile .account-summary{margin-top:8px;gap:7px}
+ .account-tile-actions{margin-top:8px;padding-top:6px}
+ .accounts-panel .positions-panel{padding-top:10px}
+ .positions-panel .selected-funds{margin-bottom:8px}
+ .positions-panel .selected-funds>div{padding:7px 8px;gap:3px}
+ .positions-panel .position-status,.positions-panel .roi-note{margin-block:5px}
+ .positions-table tbody{gap:6px}
+ .positions-panel .positions-table tr:not(.positions-empty){
+  grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 8px;padding:8px 9px
+ }
+ .positions-panel .positions-table tr:not(.positions-empty) td{font-size:11px;line-height:1.35}
+ .positions-panel .positions-table tr:not(.positions-empty) td::before{margin-bottom:2px;line-height:1.2}
+ .positions-panel .positions-table .position-quantity-trigger{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ #detail-content .position-row{padding:8px 9px;margin-block:6px}
+ #detail-content .position-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 8px;margin-top:7px}
+ #detail-content .position-metrics span{min-width:0;overflow-wrap:anywhere}
+ #detail-content .position-metrics b{margin-top:2px;font-size:11px}
+ .leader-disclosure summary{padding:10px 11px}
+ .leader-content{padding:0 11px 9px}
+}
