@@ -420,6 +420,25 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 							fail(w, 400, "账号参数错误")
 							return
 						}
+						if account.LeadPortfolioID != nil {
+							portfolio := strings.TrimSpace(*account.LeadPortfolioID)
+							if portfolio != "" {
+								if !store.ValidLeadPortfolioID(portfolio) {
+									fail(w, 400, "带单组合 ID 必须为 1～30 位数字")
+									return
+								}
+								if leaderErr != nil || leader == nil {
+									fail(w, 502, "带单员接口不可用")
+									return
+								}
+								detail, err := leader.Detail(r.Context(), portfolio)
+								if err != nil {
+									fail(w, 502, "查询带单组合失败："+err.Error())
+									return
+								}
+								account.LeadAvatarURL = detail.AvatarURL
+							}
+						}
 						operationErr = service.SaveAccountChecked(r.Context(), &http.Client{Timeout: exchange.FuturesRequestTimeout}, account)
 					case "/api/targets":
 						if leaderErr != nil {

@@ -11,10 +11,12 @@ import (
 )
 
 type AccountInput struct {
-	ID     *int64 `json:"account_id"`
-	Name   string `json:"name"`
-	Key    string `json:"api_key"`
-	Secret string `json:"api_secret"`
+	ID              *int64  `json:"account_id"`
+	Name            string  `json:"name"`
+	Key             string  `json:"api_key"`
+	Secret          string  `json:"api_secret"`
+	LeadPortfolioID *string `json:"lead_portfolio_id"`
+	LeadAvatarURL   string  `json:"-"`
 }
 
 func (s *SQLiteStore) SaveAccount(ctx context.Context, in AccountInput) error {
@@ -46,10 +48,16 @@ func (s *SQLiteStore) saveAccount(ctx context.Context, in AccountInput, previous
 		return err
 	}
 	defer tx.Rollback()
+	var accountID int64
 	if in.ID == nil {
-		_, err = tx.ExecContext(ctx, "INSERT INTO futures_accounts(name,api_key,api_secret) VALUES(?,?,?)", name, key, secret)
+		var result sql.Result
+		result, err = tx.ExecContext(ctx, "INSERT INTO futures_accounts(name,api_key,api_secret) VALUES(?,?,?)", name, key, secret)
+		if err == nil {
+			accountID, err = result.LastInsertId()
+		}
 	} else {
 		id := *in.ID
+		accountID = id
 		var exists bool
 		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM futures_accounts WHERE id=?)", id).Scan(&exists); err != nil {
 			return err
@@ -60,7 +68,8 @@ func (s *SQLiteStore) saveAccount(ctx context.Context, in AccountInput, previous
 		if key == "" {
 			_, err = tx.ExecContext(ctx, "UPDATE futures_accounts SET name=? WHERE id=?", name, id)
 		} else if previous != nil {
-			result, err := tx.ExecContext(ctx, "UPDATE futures_accounts SET name=?,api_key=?,api_secret=? WHERE id=? AND api_key=? AND api_secret=?", name, key, secret, id, previous[0], previous[1])
+			var result sql.Result
+			result, err = tx.ExecContext(ctx, "UPDATE futures_accounts SET name=?,api_key=?,api_secret=? WHERE id=? AND api_key=? AND api_secret=?", name, key, secret, id, previous[0], previous[1])
 			if err == nil {
 				n, countErr := result.RowsAffected()
 				if countErr != nil {
@@ -70,12 +79,24 @@ func (s *SQLiteStore) saveAccount(ctx context.Context, in AccountInput, previous
 					return InputError("账户密钥已变更，请刷新后重试")
 				}
 			}
-			return finishAccountSave(tx, err)
 		} else {
 			if err = canReplaceCredentials(ctx, tx, id); err != nil {
 				return err
 			}
 			_, err = tx.ExecContext(ctx, "UPDATE futures_accounts SET name=?,api_key=?,api_secret=? WHERE id=?", name, key, secret, id)
+		}
+	}
+	if err == nil && in.LeadPortfolioID != nil {
+		portfolio := strings.TrimSpace(*in.LeadPortfolioID)
+		switch {
+		case portfolio == "":
+			_, err = tx.ExecContext(ctx, "DELETE FROM account_lead_profiles WHERE account_id=?", accountID)
+		case !ValidLeadPortfolioID(portfolio):
+			return InputError("带单组合 ID 必须为 1～30 位数字")
+		default:
+			_, err = tx.ExecContext(ctx, `INSERT INTO account_lead_profiles(account_id,portfolio_id,avatar_url) VALUES(?,?,?)
+				ON CONFLICT(account_id) DO UPDATE SET portfolio_id=excluded.portfolio_id,avatar_url=excluded.avatar_url`,
+				accountID, portfolio, in.LeadAvatarURL)
 		}
 	}
 	return finishAccountSave(tx, err)

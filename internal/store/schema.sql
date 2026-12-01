@@ -36,6 +36,9 @@ CREATE INDEX IF NOT EXISTS event_time ON events(stamp DESC,id DESC);
 CREATE TABLE IF NOT EXISTS futures_accounts (
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
   api_key TEXT NOT NULL, api_secret TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS account_lead_profiles (
+  account_id INTEGER PRIMARY KEY REFERENCES futures_accounts(id) ON DELETE CASCADE,
+  portfolio_id TEXT NOT NULL, avatar_url TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS display_order (
   kind TEXT NOT NULL, item_id TEXT NOT NULL, position INTEGER NOT NULL,
   PRIMARY KEY(kind, item_id));

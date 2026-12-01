@@ -14,8 +14,10 @@ import (
 
 var portfolioID = regexp.MustCompile(`^[0-9]{1,30}$`)
 
+func ValidLeadPortfolioID(id string) bool { return portfolioID.MatchString(id) }
+
 func (s *SQLiteStore) AddTarget(ctx context.Context, c *exchange.LeaderClient, id string, now time.Time) error {
-	if !portfolioID.MatchString(id) {
+	if !ValidLeadPortfolioID(id) {
 		return InputError("组合 ID 格式错误")
 	}
 	var data json.RawMessage
