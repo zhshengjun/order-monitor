@@ -354,7 +354,8 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 						}
 						isTarget := path == "/api/delete-target"
 						var request struct {
-							ID json.RawMessage `json:"id"`
+							ID               json.RawMessage `json:"id"`
+							ConfirmPositions bool            `json:"confirm_positions"`
 						}
 						if json.Unmarshal(raw, &request) != nil {
 							fail(w, 400, "参数错误")
@@ -376,7 +377,14 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 							}
 							id = value
 						}
-						operationErr = history.Delete(r.Context(), isTarget, id, &http.Client{Timeout: 15 * time.Second})
+						operationErr = history.Delete(r.Context(), isTarget, id, request.ConfirmPositions, &http.Client{Timeout: 15 * time.Second})
+						if errors.Is(operationErr, monitor.ErrAccountDeleteConfirmation) {
+							reply(w, http.StatusConflict, map[string]string{
+								"error": operationErr.Error(),
+								"code":  "account_delete_confirmation_required",
+							})
+							return
+						}
 					case "/api/leader-history-refresh":
 						var req struct {
 							Target string `json:"target"`

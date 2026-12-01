@@ -10,7 +10,9 @@ import (
 	"order-monitor/internal/store"
 )
 
-func (h *HistoryWorker) Delete(ctx context.Context, isTarget bool, item any, client *http.Client) error {
+const ErrAccountDeleteConfirmation = InputError("存在跟单持仓，请先核对并处理后再删除")
+
+func (h *HistoryWorker) Delete(ctx context.Context, isTarget bool, item any, confirmPositions bool, client *http.Client) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if isTarget {
@@ -53,15 +55,21 @@ func (h *HistoryWorker) Delete(ctx context.Context, isTarget bool, item any, cli
 	}
 	snapshots := map[int64][]FuturesPosition{}
 	for _, position := range positions {
+		if !isTarget && confirmPositions {
+			continue
+		}
 		qty, err := decimal(position["quantity"].(string))
 		if err != nil {
+			if !isTarget {
+				return ErrAccountDeleteConfirmation
+			}
 			return err
 		}
 		if qty.Sign() == 0 {
 			continue
 		}
 		if !isTarget {
-			return InputError("存在跟单持仓，请先核对并处理后再删除")
+			return ErrAccountDeleteConfirmation
 		}
 		account := position["account_id"].(int64)
 		snapshot, ok := snapshots[account]
@@ -134,7 +142,7 @@ func (h *HistoryWorker) Delete(ctx context.Context, isTarget bool, item any, cli
 			return err
 		}
 	} else {
-		for _, query := range []string{"DELETE FROM margin_alert_state WHERE account_id=?", "DELETE FROM account_health WHERE account_id=?", "DELETE FROM position_reconciliation WHERE account_id=?", "DELETE FROM risk_breakers WHERE scope=?", "DELETE FROM alerts WHERE scope=?"} {
+		for _, query := range []string{"DELETE FROM margin_alert_state WHERE account_id=?", "DELETE FROM position_loss_alert_state WHERE account_id=?", "DELETE FROM account_health WHERE account_id=?", "DELETE FROM position_reconciliation WHERE account_id=?", "DELETE FROM risk_breakers WHERE scope=?", "DELETE FROM alerts WHERE scope=?"} {
 			value := item
 			if query == "DELETE FROM risk_breakers WHERE scope=?" || query == "DELETE FROM alerts WHERE scope=?" {
 				value = fmt.Sprintf("account:%v", item)

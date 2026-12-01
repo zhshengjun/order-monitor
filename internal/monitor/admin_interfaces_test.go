@@ -33,13 +33,13 @@ func TestEventsHistoryAndAccountDeleteGuards(t *testing.T) {
 		t.Fatalf("unexpected history %+v", result)
 	}
 	h := NewHistoryWorker(s, nil)
-	if err = h.Delete(ctx, false, int64(1), http.DefaultClient); err == nil {
+	if err = h.Delete(ctx, false, int64(1), true, http.DefaultClient); err == nil {
 		t.Fatal("submitted task must prevent deletion")
 	}
 	if _, err = s.DB().ExecContext(ctx, "UPDATE copy_tasks SET state='filled'"); err != nil {
 		t.Fatal(err)
 	}
-	if err = h.Delete(ctx, false, int64(1), http.DefaultClient); err != nil {
+	if err = h.Delete(ctx, false, int64(1), true, http.DefaultClient); err != nil {
 		t.Fatal(err)
 	}
 	var count int

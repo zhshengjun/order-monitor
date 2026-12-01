@@ -72,7 +72,7 @@ func TestDashboardRequiresLoginAndUsesOriginalContract(t *testing.T) {
 	}
 }
 
-func TestDeleteAccountAcceptsNumericID(t *testing.T) {
+func TestDeleteAccountConfirmsPositionsWithNumericID(t *testing.T) {
 	ctx := context.Background()
 	core, err := store.OpenSQLiteStore(ctx, filepath.Join(t.TempDir(), "monitor.db"))
 	if err != nil {
@@ -102,7 +102,14 @@ func TestDeleteAccountAcceptsNumericID(t *testing.T) {
 		t.Fatal(login.Body.String())
 	}
 	cookie := login.Result().Cookies()[0]
+	if _, err := core.DB().ExecContext(ctx, "INSERT INTO copied_positions VALUES(1,'kol','BTCUSDT','LONG','1')"); err != nil {
+		t.Fatal(err)
+	}
 	out := post("/api/delete-account", `{"id":1}`, cookie)
+	if out.Code != http.StatusConflict || !strings.Contains(out.Body.String(), "account_delete_confirmation_required") {
+		t.Fatalf("delete without confirmation: %d %s", out.Code, out.Body.String())
+	}
+	out = post("/api/delete-account", `{"id":1,"confirm_positions":true}`, cookie)
 	if out.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", out.Code, out.Body.String())
 	}
