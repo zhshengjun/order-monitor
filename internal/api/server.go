@@ -286,11 +286,6 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 					return
 				}
 				if path != "/api/logout" {
-					var input store.ControlInput
-					if err := json.Unmarshal(raw, &input); err != nil {
-						fail(w, 400, "参数错误")
-						return
-					}
 					var operationErr error
 					switch path {
 					case "/api/resolve-copy-task":
@@ -405,7 +400,14 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 							fail(w, 500, "带单员接口配置无效")
 							return
 						}
-						operationErr = service.AddTarget(r.Context(), leader, input.ID, time.Now())
+						var target struct {
+							ID string `json:"id"`
+						}
+						if json.Unmarshal(raw, &target) != nil {
+							fail(w, 400, "带单员参数错误")
+							return
+						}
+						operationErr = service.AddTarget(r.Context(), leader, target.ID, time.Now())
 					case "/api/display-order":
 						var order struct {
 							Kind     string
@@ -419,6 +421,11 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 						}
 						operationErr = service.Reorder(r.Context(), order.Kind, order.ID, order.Relative, order.Side)
 					default:
+						var input store.ControlInput
+						if err := json.Unmarshal(raw, &input); err != nil {
+							fail(w, 400, "参数错误")
+							return
+						}
 						operationErr = service.ApplyControl(r.Context(), path, input, time.Now())
 					}
 					if err := operationErr; err != nil {

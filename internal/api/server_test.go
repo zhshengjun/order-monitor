@@ -71,3 +71,43 @@ func TestDashboardRequiresLoginAndUsesOriginalContract(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteAccountAcceptsNumericID(t *testing.T) {
+	ctx := context.Background()
+	core, err := store.OpenSQLiteStore(ctx, filepath.Join(t.TempDir(), "monitor.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	if err := core.InitializeMonitorTables(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.SaveAccount(ctx, store.AccountInput{Name: "test", Key: "key", Secret: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	feature := monitor.New(copy.New(core))
+	handler := Handler(core, feature, nil, nil, "test-admin-password", false, monitor.NewHistoryWorker(feature, nil))
+	post := func(path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		return out
+	}
+	login := post("/api/login", `{"token":"test-admin-password"}`, nil)
+	if login.Code != http.StatusOK {
+		t.Fatal(login.Body.String())
+	}
+	cookie := login.Result().Cookies()[0]
+	out := post("/api/delete-account", `{"id":1}`, cookie)
+	if out.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", out.Code, out.Body.String())
+	}
+	var count int
+	if err := core.DB().QueryRowContext(ctx, "SELECT COUNT(*) FROM futures_accounts").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("remaining accounts: %d, err: %v", count, err)
+	}
+}
