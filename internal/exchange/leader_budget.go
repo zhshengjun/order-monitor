@@ -1,0 +1,107 @@
+package exchange
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type leaderRequestPriority uint8
+
+const (
+	normalLeaderRequest leaderRequestPriority = iota
+	liveLeaderRequest
+	backfillLeaderRequest
+
+	// Local pacing for the web endpoint, whose upstream quota is unpublished.
+	leaderRequestSpacing = 250 * time.Millisecond
+)
+
+var ErrLeaderBudgetBusy = errors.New("leader request budget is busy")
+
+type leaderRequestBudget struct {
+	mu          sync.Mutex
+	next        time.Time
+	cooldown    time.Time
+	liveWaiting int
+}
+
+func (b *leaderRequestBudget) acquire(ctx context.Context, priority leaderRequestPriority) error {
+	if priority == liveLeaderRequest {
+		b.mu.Lock()
+		b.liveWaiting++
+		b.mu.Unlock()
+		defer func() {
+			b.mu.Lock()
+			b.liveWaiting--
+			b.mu.Unlock()
+		}()
+	}
+
+	for ctx.Err() == nil {
+		b.mu.Lock()
+		now := time.Now()
+		ready := b.next
+		coolingDown := b.cooldown.After(now)
+		if b.cooldown.After(ready) {
+			ready = b.cooldown
+		}
+		wait := ready.Sub(now)
+		priorityBlocked := priority != liveLeaderRequest && b.liveWaiting > 0
+		if wait <= 0 && !priorityBlocked {
+			b.next = now.Add(leaderRequestSpacing)
+			b.mu.Unlock()
+			return nil
+		}
+		b.mu.Unlock()
+
+		if priority == backfillLeaderRequest {
+			return ErrLeaderBudgetBusy
+		}
+		if priority == normalLeaderRequest && coolingDown {
+			return errors.New("leader API is cooling down after rate limiting")
+		}
+		timer := time.NewTimer(max(wait, 25*time.Millisecond))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return ctx.Err()
+}
+
+func (b *leaderRequestBudget) observe(status int, retryAfter, code, message string) {
+	now := time.Now()
+	var until time.Time
+	message = strings.ToLower(message)
+	switch {
+	case status == http.StatusTeapot:
+		until = now.Add(2 * time.Minute)
+	case status == http.StatusTooManyRequests, code == "-1003",
+		strings.Contains(message, "too many requests"),
+		strings.Contains(message, "rate limit exceeded"),
+		strings.Contains(message, "请求过于频繁"),
+		strings.Contains(message, "请求次数过多"):
+		until = now.Add(time.Minute)
+	default:
+		return
+	}
+	retryAfter = strings.TrimSpace(retryAfter)
+	if seconds, err := strconv.ParseUint(retryAfter, 10, 32); err == nil && seconds > 0 {
+		until = now.Add(time.Duration(seconds) * time.Second)
+	} else if date, err := http.ParseTime(retryAfter); err == nil && date.After(now) {
+		until = date
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if until.After(b.cooldown) {
+		b.cooldown = until
+	}
+}

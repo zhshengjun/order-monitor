@@ -19,6 +19,7 @@ type LeaderClient struct {
 	base        string
 	historyLock sync.Mutex
 	historyNext map[string]time.Time
+	budget      leaderRequestBudget
 }
 
 func NewLeaderClient(client *http.Client, base string) (*LeaderClient, error) {
@@ -40,13 +41,22 @@ func (c *LeaderClient) Detail(ctx context.Context, portfolio string) (LeaderDeta
 }
 
 func (c *LeaderClient) History(ctx context.Context, portfolio string, page, size int) (LeaderPage, error) {
+	return c.history(ctx, portfolio, page, size, liveLeaderRequest)
+}
+
+// BackfillHistory sends a page only when the shared budget has spare capacity.
+func (c *LeaderClient) BackfillHistory(ctx context.Context, portfolio string, page, size int) (LeaderPage, error) {
+	return c.history(ctx, portfolio, page, size, backfillLeaderRequest)
+}
+
+func (c *LeaderClient) history(ctx context.Context, portfolio string, page, size int, priority leaderRequestPriority) (LeaderPage, error) {
 	var history LeaderPage
 	if portfolio == "" || page < 1 || size < 1 || size > 100 {
 		return history, errors.New("invalid leader history request")
 	}
-	// Pace requests per portfolio: parallel pollers cannot starve each other and
-	// each portfolio still respects the informal two-second limit.
-	if wait := c.reserveHistory(portfolio); wait > 0 {
+	// Live polling retains its per-portfolio pacing. Backfill uses spare
+	// shared capacity and its own per-page delay in the history worker.
+	if wait := c.historyWait(portfolio); priority == liveLeaderRequest && wait > 0 {
 		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
@@ -63,19 +73,21 @@ func (c *LeaderClient) History(ctx context.Context, portfolio string, page, size
 	if err != nil {
 		return history, err
 	}
-	err = c.request(ctx, "lead-portfolio/order-history", body, &history)
-	c.historyLock.Lock()
-	c.historyNext[portfolio] = time.Now().Add(2 * time.Second)
-	c.historyLock.Unlock()
+	err = c.requestWithPriority(ctx, "lead-portfolio/order-history", body, &history, priority)
+	if priority == liveLeaderRequest {
+		c.historyLock.Lock()
+		c.historyNext[portfolio] = time.Now().Add(2 * time.Second)
+		c.historyLock.Unlock()
+	}
 	if err == nil && (history.Fills == nil || history.Total == "") {
 		err = errors.New("invalid leader history page")
 	}
 	return history, err
 }
 
-// reserveHistory returns how long the caller must wait before the next request
+// historyWait returns how long the caller must wait before the next request
 // for this portfolio is allowed.
-func (c *LeaderClient) reserveHistory(portfolio string) time.Duration {
+func (c *LeaderClient) historyWait(portfolio string) time.Duration {
 	c.historyLock.Lock()
 	defer c.historyLock.Unlock()
 	if c.historyNext == nil {
@@ -89,6 +101,10 @@ func (c *LeaderClient) reserveHistory(portfolio string) time.Duration {
 }
 
 func (c *LeaderClient) request(ctx context.Context, path string, data []byte, dest any) error {
+	return c.requestWithPriority(ctx, path, data, dest, normalLeaderRequest)
+}
+
+func (c *LeaderClient) requestWithPriority(ctx context.Context, path string, data []byte, dest any, priority leaderRequestPriority) error {
 	method := http.MethodGet
 	if data != nil {
 		method = http.MethodPost
@@ -102,25 +118,41 @@ func (c *LeaderClient) request(ctx context.Context, path string, data []byte, de
 		req.Header.Set("clienttype", "web")
 		req.Header.Set("User-Agent", "Mozilla/5.0 OrderMonitor/1.0")
 	}
+	if err := c.budget.acquire(ctx, priority); err != nil {
+		return err
+	}
 	response, err := c.client.Do(req)
 	if err != nil {
 		return errors.New("leader API transport failed")
 	}
 	defer response.Body.Close()
+	retryAfter := response.Header.Get("Retry-After")
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 8_000_000))
-	if response.StatusCode != http.StatusOK {
-		return LeaderError{Status: response.StatusCode, RetryAfter: response.Header.Get("Retry-After")}
-	}
 	var payload struct {
 		Success bool            `json:"success"`
-		Code    string          `json:"code"`
+		Code    json.RawMessage `json:"code"`
+		Message string          `json:"message"`
+		Msg     string          `json:"msg"`
 		Data    json.RawMessage `json:"data"`
 	}
-	if decoder.Decode(&payload) != nil || len(payload.Data) == 0 {
-		return errors.New("invalid leader API response")
+	decodeErr := decoder.Decode(&payload)
+	code := string(payload.Code)
+	if len(code) > 0 && code[0] == '"' {
+		_ = json.Unmarshal(payload.Code, &code)
 	}
-	if !payload.Success || payload.Code != "000000" {
-		return LeaderError{Status: response.StatusCode, Code: payload.Code}
+	message := payload.Message
+	if message == "" {
+		message = payload.Msg
+	}
+	isFailure := response.StatusCode != http.StatusOK || !payload.Success || code != "000000"
+	if isFailure {
+		c.budget.observe(response.StatusCode, retryAfter, code, message)
+	}
+	if response.StatusCode != http.StatusOK || (decodeErr == nil && isFailure && code != "") {
+		return LeaderError{Status: response.StatusCode, Code: code, RetryAfter: retryAfter, Message: message}
+	}
+	if decodeErr != nil || len(payload.Data) == 0 || isFailure {
+		return errors.New("invalid leader API response")
 	}
 	return json.Unmarshal(payload.Data, dest)
 }

@@ -76,10 +76,15 @@ type LeaderError struct {
 	Status     int
 	Code       string
 	RetryAfter string
+	Message    string
 }
 
 func (e LeaderError) Error() string {
-	return "leader API failed: HTTP " + strconv.Itoa(e.Status) + ", Binance code " + e.Code
+	text := "leader API failed: HTTP " + strconv.Itoa(e.Status) + ", Binance code " + e.Code
+	if e.Message != "" {
+		text += ": " + e.Message
+	}
+	return text
 }
 
 var ErrInvalidFillTime = errors.New("invalid leader fill time")

@@ -46,7 +46,7 @@ func (h *HistoryWorker) Refresh(ctx context.Context, target string) error {
 	if _, err = tx.ExecContext(ctx, "DELETE FROM leader_history_stage WHERE target=?", target); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO leader_history_sync(target,page,complete,total,next_check,error,last_batch,failures) VALUES(?,1,0,0,0,'','',0) ON CONFLICT(target) DO UPDATE SET page=1,complete=0,total=0,next_check=0,error='',last_batch='',failures=0`, target); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO leader_history_sync(target,page,complete,total,next_check,error,last_batch,failures,started_at) VALUES(?,1,0,0,0,'','',0,?) ON CONFLICT(target) DO UPDATE SET page=1,complete=0,total=0,next_check=0,error='',last_batch='',failures=0,started_at=excluded.started_at`, target, time.Now().UnixMilli()); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
@@ -67,23 +67,10 @@ func (h *HistoryWorker) page(ctx context.Context, target string) error {
 	if next > float64(time.Now().UnixMilli())/1000 {
 		return nil
 	}
-	if page == 1 {
-		tx, err := h.store.DB().BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM leader_history_stage WHERE target=?", target); err == nil {
-			_, err = tx.ExecContext(ctx, "UPDATE leader_history_sync SET started_at=?,complete=0 WHERE target=?", time.Now().UnixMilli(), target)
-		}
-		if err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err = tx.Commit(); err != nil {
-			return err
-		}
+	batch, err := h.source.BackfillHistory(ctx, target, page, 100)
+	if errors.Is(err, exchange.ErrLeaderBudgetBusy) {
+		return nil
 	}
-	batch, err := h.source.History(ctx, target, page, 100)
 	if err == nil {
 		err = h.savePage(ctx, target, page, prior, batch)
 	}
