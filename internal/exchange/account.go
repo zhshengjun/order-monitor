@@ -10,9 +10,10 @@ import (
 )
 
 type FuturesBalance struct {
-	Asset     string `json:"asset"`
-	Balance   string `json:"balance"`
-	Available string `json:"availableBalance"`
+	AccountAlias string `json:"accountAlias"`
+	Asset        string `json:"asset"`
+	Balance      string `json:"balance"`
+	Available    string `json:"availableBalance"`
 }
 
 type FuturesPosition struct {

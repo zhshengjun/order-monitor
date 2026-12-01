@@ -18,6 +18,19 @@ type AccountInput struct {
 }
 
 func (s *SQLiteStore) SaveAccount(ctx context.Context, in AccountInput) error {
+	return s.saveAccount(ctx, in, nil)
+}
+
+// RotateAccountCredentials saves a verified same-account rotation only if the
+// credentials used to verify ownership are still current.
+func (s *SQLiteStore) RotateAccountCredentials(ctx context.Context, in AccountInput, oldKey, oldSecret string) error {
+	if in.ID == nil || strings.TrimSpace(in.Key) == "" || strings.TrimSpace(in.Secret) == "" {
+		return InputError("更换密钥需要账户 ID、API Key 和 Secret Key")
+	}
+	return s.saveAccount(ctx, in, &[2]string{oldKey, oldSecret})
+}
+
+func (s *SQLiteStore) saveAccount(ctx context.Context, in AccountInput, previous *[2]string) error {
 	name, key, secret := strings.TrimSpace(in.Name), strings.TrimSpace(in.Key), strings.TrimSpace(in.Secret)
 	if name == "" || utf8.RuneCountInString(name) > 256 || utf8.RuneCountInString(key) > 256 || utf8.RuneCountInString(secret) > 256 || (key == "") != (secret == "") {
 		return InputError("请填写账号名称；更新密钥时须同时填写 API Key 和 Secret Key")
@@ -46,6 +59,18 @@ func (s *SQLiteStore) SaveAccount(ctx context.Context, in AccountInput) error {
 		}
 		if key == "" {
 			_, err = tx.ExecContext(ctx, "UPDATE futures_accounts SET name=? WHERE id=?", name, id)
+		} else if previous != nil {
+			result, err := tx.ExecContext(ctx, "UPDATE futures_accounts SET name=?,api_key=?,api_secret=? WHERE id=? AND api_key=? AND api_secret=?", name, key, secret, id, previous[0], previous[1])
+			if err == nil {
+				n, countErr := result.RowsAffected()
+				if countErr != nil {
+					return countErr
+				}
+				if n == 0 {
+					return InputError("账户密钥已变更，请刷新后重试")
+				}
+			}
+			return finishAccountSave(tx, err)
 		} else {
 			if err = canReplaceCredentials(ctx, tx, id); err != nil {
 				return err
@@ -53,6 +78,10 @@ func (s *SQLiteStore) SaveAccount(ctx context.Context, in AccountInput) error {
 			_, err = tx.ExecContext(ctx, "UPDATE futures_accounts SET name=?,api_key=?,api_secret=? WHERE id=?", name, key, secret, id)
 		}
 	}
+	return finishAccountSave(tx, err)
+}
+
+func finishAccountSave(tx *sql.Tx, err error) error {
 	var constraint *sqlite.Error
 	if errors.As(err, &constraint) && constraint.Code() == 2067 {
 		return InputError("账号名称已存在")

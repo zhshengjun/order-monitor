@@ -508,7 +508,7 @@ func (s *Service) SaveAccountChecked(ctx context.Context, client *http.Client, i
 		}
 		checked = true
 	}
-	if err := s.SaveAccount(ctx, in); err != nil {
+	if err := s.saveCheckedCredentials(ctx, client, in, key, secret); err != nil {
 		return err
 	}
 	if !checked {
@@ -525,6 +525,46 @@ func (s *Service) SaveAccountChecked(ctx context.Context, client *http.Client, i
 	}
 	s.resolve(ctx, fmt.Sprintf("account-health:%d", id), "API Key 已更新并验证通过")
 	return nil
+}
+
+func (s *Service) saveCheckedCredentials(ctx context.Context, client *http.Client, in store.AccountInput, key, secret string) error {
+	if in.ID == nil || key == "" || secret == "" {
+		return s.SaveAccount(ctx, in)
+	}
+	var oldKey, oldSecret string
+	err := s.DB().QueryRowContext(ctx, "SELECT api_key,api_secret FROM futures_accounts WHERE id=?", *in.ID).Scan(&oldKey, &oldSecret)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.InputError("账号不存在")
+	}
+	if err != nil {
+		return err
+	}
+	if oldKey == key && oldSecret == secret {
+		return s.RotateAccountCredentials(ctx, in, oldKey, oldSecret)
+	}
+	oldAlias := futuresAccountAlias(ctx, client, oldKey, oldSecret)
+	if oldAlias != "" && oldAlias == futuresAccountAlias(ctx, client, key, secret) {
+		return s.RotateAccountCredentials(ctx, in, oldKey, oldSecret)
+	}
+	return s.SaveAccount(ctx, in)
+}
+
+func futuresAccountAlias(ctx context.Context, client *http.Client, key, secret string) string {
+	c, err := exchange.NewFuturesClient(client, "https://fapi.binance.com", key, secret)
+	if err != nil {
+		return ""
+	}
+	balances, err := c.Balances(ctx)
+	if err != nil || len(balances) == 0 {
+		return ""
+	}
+	alias := balances[0].AccountAlias
+	for _, balance := range balances[1:] {
+		if balance.AccountAlias != alias {
+			return ""
+		}
+	}
+	return alias
 }
 
 // refreshAccountRisk stores the account margin ratio used by account cards.
