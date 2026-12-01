@@ -18,9 +18,8 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: go test -race ./...
-      - run: go vet ./...
-      - run: go build ./...
+      - name: Run race tests and vet checks
+        run: go test -race -vet=all ./...
       - run: node --check internal/web/static/app.js
       - name: Cross-compile amd64 release binary
         run: |
@@ -29,7 +28,7 @@ jobs:
       - name: Cross-compile arm64 release binary
         if: github.ref_type == 'tag'
         run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/order-monitor-linux-arm64 ./cmd/order-monitor
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: order-monitor-binaries
           path: dist/
@@ -44,7 +43,7 @@ jobs:
       DOCKER_BUILDKIT: "1"
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: order-monitor-binaries
           path: dist
