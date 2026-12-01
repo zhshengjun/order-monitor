@@ -77,7 +77,7 @@ docker compose up -d --no-build
 Go 1.22+ 可运行，Docker / CI 使用 Go 1.24。
 
 ```sh
-export ADMIN_TOKEN='请替换为至少16位的随机口令'
+export ADMIN_TOKEN='请替换为至少 11 个字符的随机口令'
 go run ./cmd/order-monitor
 ```
 
@@ -97,7 +97,7 @@ go run ./cmd/order-monitor
 
 | 变量 | 默认值 | 作用 |
 |---|---|---|
-| `ADMIN_TOKEN` | 必填 | 管理页面访问口令，至少 16 位 |
+| `ADMIN_TOKEN` | 必填 | 管理页面访问口令，至少 11 个字符 |
 | `BINANCE_BASE_URL` | `https://www.binance.com` | 上游 HTTPS 入口 |
 | `HTTPS_PROXY` / `HTTP_PROXY` | 空 | 可选 HTTP CONNECT 代理，供 Binance 和通知请求使用 |
 | `DATABASE_PATH` | 本地 `data/monitor.db` | SQLite 文件路径 |

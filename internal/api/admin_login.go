@@ -11,9 +11,12 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"order-monitor/internal/store"
 )
+
+const MinAdminTokenLength = 11
 
 type adminLogin struct {
 	db           *sql.DB
@@ -67,8 +70,8 @@ func (a adminLogin) authenticated(r *http.Request) bool {
 }
 
 func (a adminLogin) rotate(r *http.Request, current, next string) error {
-	if len(next) < 16 || len(next) > 256 || next != strings.TrimSpace(next) {
-		return store.InputError("新 Token 需为 16 至 256 字节，且首尾不能有空白")
+	if length := utf8.RuneCountInString(next); length < MinAdminTokenLength || length > 256 || next != strings.TrimSpace(next) {
+		return store.InputError("新 Token 需为 11 至 256 个字符，且首尾不能有空白")
 	}
 	state, err := a.state(r.Context())
 	if err != nil {

@@ -25,8 +25,8 @@ func TestAdminTokenRotationAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	const initial = "original-test-token"
-	const rotated = "rotated-test-token"
-	const recovery = "recovery-test-token"
+	const rotated = "abcdefghijk"
+	const recovery = "一二三四五六七八九十甲"
 	handler := func(token string) http.Handler {
 		return Handler(db, monitor.New(copy.New(db)), nil, nil, token, false, nil)
 	}
@@ -57,7 +57,9 @@ func TestAdminTokenRotationAndRecovery(t *testing.T) {
 	oldCookie := login(initial, http.StatusOK).Result().Cookies()[0]
 	bad := map[string]string{"current_token": "wrong", "new_token": rotated}
 	request(http.MethodPost, "/api/login-token", bad, oldCookie, http.StatusBadRequest)
-	bad = map[string]string{"current_token": initial, "new_token": "short"}
+	bad = map[string]string{"current_token": initial, "new_token": "1234567890"}
+	request(http.MethodPost, "/api/login-token", bad, oldCookie, http.StatusBadRequest)
+	bad["new_token"] = "一二三四五六七八九十"
 	request(http.MethodPost, "/api/login-token", bad, oldCookie, http.StatusBadRequest)
 	result := request(http.MethodPost, "/api/login-token", update, oldCookie, http.StatusOK)
 	if cookies := result.Result().Cookies(); len(cookies) != 1 || cookies[0].MaxAge >= 0 {

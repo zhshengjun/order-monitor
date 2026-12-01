@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"order-monitor/internal/api"
 	"order-monitor/internal/copy"
@@ -27,8 +28,8 @@ func env(key, fallback string) string {
 }
 func Run(resetToken bool) error {
 	token := os.Getenv("ADMIN_TOKEN")
-	if len(token) < 16 {
-		return errors.New("请设置至少 16 位的 ADMIN_TOKEN 环境变量")
+	if utf8.RuneCountInString(token) < api.MinAdminTokenLength {
+		return errors.New("请设置至少 11 个字符的 ADMIN_TOKEN 环境变量")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
