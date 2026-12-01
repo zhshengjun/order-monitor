@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -29,19 +30,6 @@ func (p LeaderPoller) PollPortfolio(ctx context.Context, portfolio string, pageS
 	firstPoll := len(initialized) == 0 || !initialized[0]
 	if p.Source == nil || p.Store == nil || p.Comparator == nil || p.Now == nil || enabledAt.IsZero() || pageSize < 1 || pageSize > 100 {
 		return errors.New("leader poller needs a source, store, comparator, clock and activation time")
-	}
-	leaderBalance := ""
-	if source, ok := p.Source.(interface {
-		Detail(context.Context, string) (LeaderDetail, error)
-	}); ok {
-		if detail, err := source.Detail(ctx, portfolio); err == nil {
-			leaderBalance = detail.MarginBalance.String()
-			if raw, marshalErr := json.Marshal(detail); marshalErr == nil {
-				if saveErr := p.Store.SaveLeaderDetail(ctx, portfolio, detail.Name, leaderBalance, raw); saveErr != nil {
-					return saveErr
-				}
-			}
-		}
 	}
 	byOrder := make(map[OrderKey]map[string]*big.Rat)
 	representatives := map[OrderKey]LeaderFill{}
@@ -177,6 +165,13 @@ func (p LeaderPoller) PollPortfolio(ctx context.Context, portfolio string, pageS
 		}
 		return a.PositionSide < b.PositionSide
 	})
+	if len(observations) == 0 {
+		return nil
+	}
+	leaderBalance, _, err := p.Store.LeaderBalance(ctx, portfolio)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	for _, observation := range observations {
 		representative := representatives[observation.Key]
 		raw, err := json.Marshal(representative)

@@ -131,7 +131,7 @@ func countRows(t *testing.T, store *Service, query string, args ...any) int {
 	return count
 }
 
-func TestPollPersistsLeaderProfile(t *testing.T) {
+func TestLeaderProfileRefreshIsSeparateFromPolling(t *testing.T) {
 	ctx := context.Background()
 	now := time.UnixMilli(1760000000000)
 	store, err := OpenService(ctx, filepath.Join(t.TempDir(), "balance.db"))
@@ -152,7 +152,14 @@ func TestPollPersistsLeaderProfile(t *testing.T) {
 	if err := poller.PollPortfolio(ctx, "kol", 10, now.Add(-time.Minute), true); err != nil {
 		t.Fatal(err)
 	}
-	var name, balance, avatar string
+	var name string
+	if err := store.DB().QueryRowContext(ctx, "SELECT name FROM targets WHERE id='kol'").Scan(&name); err != nil || name != "old" {
+		t.Fatalf("poll unexpectedly refreshed profile: name=%s err=%v", name, err)
+	}
+	if err := store.refreshLeaderDetail(ctx, detailHistory{}, "kol"); err != nil {
+		t.Fatal(err)
+	}
+	var balance, avatar string
 	if err = store.DB().QueryRowContext(ctx, "SELECT name,balance,COALESCE(json_extract(detail,'$.avatarUrl'),'') FROM targets WHERE id='kol'").Scan(&name, &balance, &avatar); err != nil {
 		t.Fatal(err)
 	}

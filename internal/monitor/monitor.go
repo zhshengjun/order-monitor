@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"order-monitor/internal/exchange"
 	"sync"
@@ -75,6 +76,12 @@ func (s *Service) RunLeaderMonitor(ctx context.Context, source *exchange.LeaderC
 		}
 	}()
 	defer func() { stopDispatch(); <-dispatchDone }()
+	detailsDone := make(chan struct{})
+	go func() {
+		defer close(detailsDone)
+		s.runLeaderDetails(dispatchCtx, source)
+	}()
+	defer func() { stopDispatch(); <-detailsDone }()
 	running := map[string]leaderWorker{}
 	var workers sync.WaitGroup
 	tick := time.NewTicker(500 * time.Millisecond)
@@ -164,4 +171,41 @@ func (s *Service) enabledTargets(ctx context.Context) ([]scheduledTarget, error)
 		targets = append(targets, target)
 	}
 	return targets, rows.Err()
+}
+
+// Refresh profiles separately so a slow detail request cannot delay order discovery.
+func (s *Service) runLeaderDetails(ctx context.Context, source *exchange.LeaderClient) {
+	for ctx.Err() == nil {
+		targets, err := s.enabledTargets(ctx)
+		if err != nil && ctx.Err() == nil {
+			log.Printf("读取带单员详情刷新对象失败：%v", err)
+		}
+		for _, target := range targets {
+			if ctx.Err() != nil {
+				return
+			}
+			if err := s.refreshLeaderDetail(ctx, source, target.id); err != nil && ctx.Err() == nil {
+				log.Printf("带单员 %s 详情刷新失败：%v", target.id, err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
+	}
+}
+
+func (s *Service) refreshLeaderDetail(ctx context.Context, source interface {
+	Detail(context.Context, string) (LeaderDetail, error)
+}, portfolio string) error {
+	detail, err := source.Detail(ctx, portfolio)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		return err
+	}
+	return s.SaveLeaderDetail(ctx, portfolio, detail.Name, detail.MarginBalance.String(), raw)
 }

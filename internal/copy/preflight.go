@@ -37,9 +37,8 @@ func (s *Service) preparePending(ctx context.Context, task PendingCopy, c *Futur
 	}
 	in := PlanInput{Key: obs.Key, Action: task.Action, Signal: Signal{Quantity: task.Body.Quantity.String(), Price: task.Body.Price.String()}, LeaderBefore: task.Before, LeaderBalance: task.LeaderBalance, Multiplier: task.Multiplier}
 	// The copy ratio uses the leader balance captured when the task was queued.
-	// A saved value up to one minute old is accepted as-is (normally it is only
-	// seconds old thanks to polling); anything older is re-fetched.
-	// close-type plans ignore the leader balance entirely.
+	// A saved value up to one minute old is accepted as-is; anything older
+	// is re-fetched. Close-type plans ignore the leader balance.
 	if task.Action == "open" {
 		savedBalance, savedAt, err := s.LeaderBalance(ctx, task.Target)
 		if err != nil {
@@ -119,8 +118,7 @@ func (s *Service) preparePending(ctx context.Context, task PendingCopy, c *Futur
 }
 
 // leaderBalanceMaxAge is how old a saved leader balance may be for the copy
-// ratio calculation before a fresh request is made. Polling refreshes it every
-// few seconds, so in practice tasks always reuse a near-current balance.
+// ratio calculation before a fresh request is made.
 const leaderBalanceMaxAge = time.Minute
 
 func (s *Service) planIncrement(ctx context.Context, t PendingCopy, in *PlanInput) error {
