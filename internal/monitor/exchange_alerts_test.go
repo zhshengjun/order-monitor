@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestExchangeFailuresQueueToEnabledChannelsAndDeduplicate(t *testing.T) {
+func TestExchangeFailuresRequireThreeConsecutiveResults(t *testing.T) {
 	ctx := context.Background()
 	s, err := OpenService(ctx, filepath.Join(t.TempDir(), "exchange-alerts.db"))
 	if err != nil {
@@ -20,15 +20,36 @@ func TestExchangeFailuresQueueToEnabledChannelsAndDeduplicate(t *testing.T) {
 	}
 	now := time.Now()
 	failure := ExchangeFailure{Route: "POST /bapi/futures/v1/friendly/future/copy-trade/lead-portfolio/order-history", Reason: "HTTP 200，Binance 业务码 -1003"}
-	for _, elapsed := range []time.Duration{0, time.Minute, 16 * time.Minute} {
-		if err = s.queueExchangeFailure(ctx, failure, now.Add(elapsed)); err != nil {
-			t.Fatal(err)
-		}
+	failures := make(chan ExchangeFailure, 8)
+	report := ExchangeAlertReporter(failures)
+	report(failure.Route, failure.Reason)
+	report(failure.Route, failure.Reason)
+	report("GET /fapi/v1/ping", "网络错误")
+	if got := len(failures); got != 0 {
+		t.Fatalf("queued before third consecutive failure: %d", got)
 	}
-	if got := countRows(t, s, "SELECT COUNT(*) FROM outbox"); got != 4 {
-		t.Fatalf("outbox count = %d, want 4", got)
+	report(failure.Route, "")
+	report(failure.Route, failure.Reason)
+	report(failure.Route, "返回结构异常")
+	if got := len(failures); got != 0 {
+		t.Fatalf("success did not reset the streak: %d", got)
 	}
-	if got := countRows(t, s, "SELECT COUNT(*) FROM events WHERE kind='alert' AND json_extract(body,'$.reason')=?", failure.Reason); got != 2 {
-		t.Fatalf("alert count = %d, want 2", got)
+	report(failure.Route, failure.Reason)
+	report(failure.Route, failure.Reason)
+	if got := len(failures); got != 1 {
+		t.Fatalf("queued %d notifications during outage, want 1", got)
+	}
+	if err = s.queueExchangeFailure(ctx, <-failures, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := countRows(t, s, "SELECT COUNT(*) FROM outbox"); got != 2 {
+		t.Fatalf("outbox count = %d, want 2", got)
+	}
+	report(failure.Route, "")
+	for i := 0; i < 3; i++ {
+		report(failure.Route, failure.Reason)
+	}
+	if got := len(failures); got != 1 {
+		t.Fatalf("queued %d notifications for a new outage, want 1", got)
 	}
 }

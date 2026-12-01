@@ -33,10 +33,15 @@ func NewLeaderClient(client *http.Client, base string) (*LeaderClient, error) {
 func (c *LeaderClient) Detail(ctx context.Context, portfolio string) (LeaderDetail, error) {
 	var detail LeaderDetail
 	query := url.Values{"portfolioId": {portfolio}}
-	err := c.request(ctx, "lead-portfolio/detail?"+query.Encode(), nil, &detail)
-	if err == nil && (detail.ID != portfolio || detail.MarginBalance == "") {
-		err = errors.New("invalid leader portfolio detail")
-		ReportLeaderFailure(ctx, http.MethodGet, "lead-portfolio/detail", err)
+	check := func() error {
+		if detail.ID != portfolio || detail.MarginBalance == "" {
+			return errors.New("invalid leader portfolio detail")
+		}
+		return nil
+	}
+	err := c.request(ctx, "lead-portfolio/detail?"+query.Encode(), nil, &detail, check)
+	if err == nil {
+		err = check()
 	}
 	return detail, err
 }
@@ -74,15 +79,33 @@ func (c *LeaderClient) history(ctx context.Context, portfolio string, page, size
 	if err != nil {
 		return history, err
 	}
-	err = c.requestWithPriority(ctx, "lead-portfolio/order-history", body, &history, priority)
+	checkPage := func() error {
+		if history.Fills == nil || history.Total == "" {
+			return errors.New("invalid leader history page")
+		}
+		return nil
+	}
+	checkFills := func() error {
+		for _, fill := range history.Fills {
+			created, createdErr := fill.Created.Int64()
+			updated, updatedErr := fill.Updated.Int64()
+			if createdErr != nil || updatedErr != nil || updated < created || updated <= 0 {
+				return errors.New("invalid leader fill timestamp")
+			}
+			if updated > time.Now().Add(5*time.Second).UnixMilli() {
+				return errors.New("leader fill timestamp is in the future")
+			}
+		}
+		return nil
+	}
+	err = c.requestWithPriority(ctx, "lead-portfolio/order-history", body, &history, priority, checkPage, checkFills)
 	if priority == liveLeaderRequest {
 		c.historyLock.Lock()
 		c.historyNext[portfolio] = time.Now().Add(2 * time.Second)
 		c.historyLock.Unlock()
 	}
-	if err == nil && (history.Fills == nil || history.Total == "") {
-		err = errors.New("invalid leader history page")
-		ReportLeaderFailure(ctx, http.MethodPost, "lead-portfolio/order-history", err)
+	if err == nil {
+		err = checkPage()
 	}
 	return history, err
 }
@@ -102,11 +125,11 @@ func (c *LeaderClient) historyWait(portfolio string) time.Duration {
 	return wait
 }
 
-func (c *LeaderClient) request(ctx context.Context, path string, data []byte, dest any) error {
-	return c.requestWithPriority(ctx, path, data, dest, normalLeaderRequest)
+func (c *LeaderClient) request(ctx context.Context, path string, data []byte, dest any, checks ...func() error) error {
+	return c.requestWithPriority(ctx, path, data, dest, normalLeaderRequest, checks...)
 }
 
-func (c *LeaderClient) requestWithPriority(ctx context.Context, path string, data []byte, dest any, priority leaderRequestPriority) (requestErr error) {
+func (c *LeaderClient) requestWithPriority(ctx context.Context, path string, data []byte, dest any, priority leaderRequestPriority, checks ...func() error) (requestErr error) {
 	method := http.MethodGet
 	if data != nil {
 		method = http.MethodPost
@@ -123,7 +146,7 @@ func (c *LeaderClient) requestWithPriority(ctx context.Context, path string, dat
 	if err := c.budget.acquire(ctx, priority); err != nil {
 		return err
 	}
-	defer func() { ReportLeaderFailure(ctx, method, path, requestErr) }()
+	defer func() { reportResult(ctx, method, leaderAPI+path, requestErr, checks) }()
 	response, err := c.client.Do(req)
 	if err != nil {
 		return errors.New("leader API transport failed")

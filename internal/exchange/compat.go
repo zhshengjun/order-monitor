@@ -39,8 +39,8 @@ func (c *FuturesClient) Request(ctx context.Context, method, path string, params
 	return c.request(ctx, method, path, params, signed, dest)
 }
 
-func (c *LeaderClient) Request(ctx context.Context, path string, data []byte, dest any) error {
-	return c.request(ctx, path, data, dest)
+func (c *LeaderClient) Request(ctx context.Context, path string, data []byte, dest any, checks ...func() error) error {
+	return c.request(ctx, path, data, dest, checks...)
 }
 
 func ExecutionNotional(result OrderResult, filled *big.Rat) *big.Rat {

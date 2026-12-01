@@ -7,31 +7,38 @@ import (
 	"strings"
 )
 
-// FailureReporter receives only the route and a diagnostic safe to include in a notification.
-type FailureReporter func(route, reason string)
+// ResultReporter receives one outcome per actual request. An empty reason means success.
+type ResultReporter func(route, reason string)
 
-type failureReporterKey struct{}
+type resultReporterKey struct{}
 
-func WithFailureReporter(ctx context.Context, report FailureReporter) context.Context {
-	return context.WithValue(ctx, failureReporterKey{}, report)
+func WithResultReporter(ctx context.Context, report ResultReporter) context.Context {
+	return context.WithValue(ctx, resultReporterKey{}, report)
 }
 
-func ReportFailure(ctx context.Context, method, path string, err error) {
-	if err == nil || errors.Is(ctx.Err(), context.Canceled) {
+func reportResult(ctx context.Context, method, path string, err error, checks []func() error) {
+	if errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
-	report, ok := ctx.Value(failureReporterKey{}).(FailureReporter)
+	report, ok := ctx.Value(resultReporterKey{}).(ResultReporter)
 	if !ok {
 		return
+	}
+	for _, check := range checks {
+		if err != nil {
+			break
+		}
+		err = check()
 	}
 	var futures ExchangeError
 	var leader LeaderError
 	var reason string
 	switch {
+	case err == nil:
 	case errors.As(err, &futures):
 		// During reconciliation Binance uses this response for a normal lookup miss.
 		if method == "GET" && path == "/fapi/v1/order" && futures.Status == 400 && (futures.Code == -2013 || futures.Code == -2011) {
-			return
+			break
 		}
 		reason = futures.Error()
 	case errors.As(err, &leader):
@@ -47,9 +54,4 @@ func ReportFailure(ctx context.Context, method, path string, err error) {
 	}
 	path, _, _ = strings.Cut(path, "?")
 	report(method+" "+path, reason)
-}
-
-// ReportLeaderFailure identifies the same route as the shared leader HTTP client.
-func ReportLeaderFailure(ctx context.Context, method, path string, err error) {
-	ReportFailure(ctx, method, leaderAPI+path, err)
 }

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -66,18 +65,12 @@ func Run(resetToken bool) error {
 	}
 	service := monitor.New(copy.New(core))
 	failures := make(chan monitor.ExchangeFailure, 256)
-	reportFailure := exchange.FailureReporter(func(route, reason string) {
-		select {
-		case failures <- monitor.ExchangeFailure{Route: route, Reason: reason}:
-		default:
-			log.Printf("Binance 接口异常通知队列已满 %s: %s", route, reason)
-		}
-	})
-	ctx = exchange.WithFailureReporter(ctx, reportFailure)
+	reportResult := exchange.ResultReporter(monitor.ExchangeAlertReporter(failures))
+	ctx = exchange.WithResultReporter(ctx, reportResult)
 	history := monitor.NewHistoryWorker(service, leader)
 	handler := api.Handler(core, service, leader, nil, token, os.Getenv("COOKIE_SECURE") == "1", history)
 	server := &http.Server{Addr: net.JoinHostPort(env("HOST", "127.0.0.1"), env("PORT", "8080")), Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler.ServeHTTP(w, r.WithContext(exchange.WithFailureReporter(r.Context(), reportFailure)))
+		handler.ServeHTTP(w, r.WithContext(exchange.WithResultReporter(r.Context(), reportResult)))
 	}), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second}
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {

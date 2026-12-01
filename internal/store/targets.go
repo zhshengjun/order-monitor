@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 
 	"order-monitor/internal/exchange"
@@ -20,18 +19,23 @@ func (s *SQLiteStore) AddTarget(ctx context.Context, c *exchange.LeaderClient, i
 		return InputError("组合 ID 格式错误")
 	}
 	var data json.RawMessage
-	if err := c.Request(ctx, "lead-portfolio/detail?"+url.Values{"portfolioId": {id}}.Encode(), nil, &data); err != nil {
-		return err
-	}
 	var detail LeaderDetail
-	if err := json.Unmarshal(data, &detail); err != nil {
-		exchange.ReportLeaderFailure(ctx, http.MethodGet, "lead-portfolio/detail", InputError("带单员详情响应字段格式异常"))
+	var detailErr error
+	check := func() error {
+		detailErr = json.Unmarshal(data, &detail)
+		if detailErr != nil {
+			return InputError("带单员详情响应字段格式异常")
+		}
+		if detail.ID != id || detail.MarginBalance == "" {
+			detailErr = InputError("详情缺少组合 ID 或余额")
+		}
+		return detailErr
+	}
+	if err := c.Request(ctx, "lead-portfolio/detail?"+url.Values{"portfolioId": {id}}.Encode(), nil, &data, check); err != nil {
 		return err
 	}
-	if detail.ID != id || detail.MarginBalance == "" {
-		err := InputError("详情缺少组合 ID 或余额")
-		exchange.ReportLeaderFailure(ctx, http.MethodGet, "lead-portfolio/detail", err)
-		return err
+	if err := check(); err != nil {
+		return detailErr
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

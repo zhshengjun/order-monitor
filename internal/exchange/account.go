@@ -51,12 +51,16 @@ func (c *FuturesClient) HedgeMode(ctx context.Context) (bool, error) {
 	var mode struct {
 		Hedged *bool `json:"dualSidePosition"`
 	}
-	if err := c.request(ctx, http.MethodGet, "/fapi/v1/positionSide/dual", nil, true, &mode); err != nil {
+	check := func() error {
+		if mode.Hedged == nil {
+			return errors.New("missing futures position mode")
+		}
+		return nil
+	}
+	if err := c.request(ctx, http.MethodGet, "/fapi/v1/positionSide/dual", nil, true, &mode, check); err != nil {
 		return false, err
 	}
-	if mode.Hedged == nil {
-		err := errors.New("missing futures position mode")
-		ReportFailure(ctx, http.MethodGet, "/fapi/v1/positionSide/dual", err)
+	if err := check(); err != nil {
 		return false, err
 	}
 	return *mode.Hedged, nil
@@ -66,10 +70,12 @@ func (c *FuturesClient) MarketRules(ctx context.Context) ([]SymbolRules, error) 
 	var exchange struct {
 		Symbols []SymbolRules `json:"symbols"`
 	}
-	err := c.request(ctx, http.MethodGet, "/fapi/v1/exchangeInfo", nil, false, &exchange)
-	if err == nil && len(exchange.Symbols) == 0 {
-		ReportFailure(ctx, http.MethodGet, "/fapi/v1/exchangeInfo", errors.New("missing futures symbol rules"))
-	}
+	err := c.request(ctx, http.MethodGet, "/fapi/v1/exchangeInfo", nil, false, &exchange, func() error {
+		if len(exchange.Symbols) == 0 {
+			return errors.New("missing futures symbol rules")
+		}
+		return nil
+	})
 	return exchange.Symbols, err
 }
 
@@ -100,14 +106,16 @@ func (c *FuturesClient) Market(ctx context.Context, symbol string, rules []Symbo
 		Bid string `json:"bidPrice"`
 		Ask string `json:"askPrice"`
 	}
-	if err := c.request(ctx, http.MethodGet, "/fapi/v1/ticker/bookTicker", url.Values{"symbol": {symbol}}, false, &book); err != nil {
+	if err := c.request(ctx, http.MethodGet, "/fapi/v1/ticker/bookTicker", url.Values{"symbol": {symbol}}, false, &book, func() error {
+		if _, err := positiveDecimal(book.Bid, "bid"); err != nil {
+			return errors.New("invalid futures bid price")
+		}
+		if _, err := positiveDecimal(book.Ask, "ask"); err != nil {
+			return errors.New("invalid futures ask price")
+		}
+		return nil
+	}); err != nil {
 		return Market{}, err
-	}
-	if _, bidErr := positiveDecimal(book.Bid, "bid"); bidErr != nil {
-		ReportFailure(ctx, http.MethodGet, "/fapi/v1/ticker/bookTicker", errors.New("invalid futures bid price"))
-	}
-	if _, askErr := positiveDecimal(book.Ask, "ask"); askErr != nil {
-		ReportFailure(ctx, http.MethodGet, "/fapi/v1/ticker/bookTicker", errors.New("invalid futures ask price"))
 	}
 	market.Bid, market.Ask = book.Bid, book.Ask
 	if !requireMark {
@@ -117,16 +125,22 @@ func (c *FuturesClient) Market(ctx context.Context, symbol string, rules []Symbo
 		Symbol string `json:"symbol"`
 		Price  string `json:"markPrice"`
 	}
-	if err := c.request(ctx, http.MethodGet, "/fapi/v1/premiumIndex", url.Values{"symbol": {symbol}}, false, &mark); err != nil {
+	checkSymbol := func() error {
+		if mark.Symbol != "" && mark.Symbol != symbol {
+			return errors.New("标记价格响应交易对不一致")
+		}
+		return nil
+	}
+	if err := c.request(ctx, http.MethodGet, "/fapi/v1/premiumIndex", url.Values{"symbol": {symbol}}, false, &mark, checkSymbol, func() error {
+		if _, err := positiveDecimal(mark.Price, "mark price"); err != nil {
+			return errors.New("invalid futures mark price")
+		}
+		return nil
+	}); err != nil {
 		return Market{}, err
 	}
-	if mark.Symbol != "" && mark.Symbol != symbol {
-		err := errors.New("标记价格响应交易对不一致")
-		ReportFailure(ctx, http.MethodGet, "/fapi/v1/premiumIndex", err)
+	if err := checkSymbol(); err != nil {
 		return Market{}, err
-	}
-	if _, priceErr := positiveDecimal(mark.Price, "mark price"); priceErr != nil {
-		ReportFailure(ctx, http.MethodGet, "/fapi/v1/premiumIndex", errors.New("invalid futures mark price"))
 	}
 	market.Mark = mark.Price
 	return market, nil

@@ -92,18 +92,22 @@ func (c *FuturesClient) Order(ctx context.Context, symbol, clientID string) (Ord
 
 func (c *FuturesClient) orderRequest(ctx context.Context, method string, params url.Values) (OrderResult, error) {
 	var result OrderResult
-	if err := c.request(ctx, method, "/fapi/v1/order", params, true, &result); err != nil {
+	check := func() error {
+		if result.OrderID == "" || result.Status == "" {
+			return errors.New("invalid futures order response")
+		}
+		return nil
+	}
+	if err := c.request(ctx, method, "/fapi/v1/order", params, true, &result, check); err != nil {
 		return OrderResult{}, err
 	}
-	if result.OrderID == "" || result.Status == "" {
-		err := errors.New("invalid futures order response")
-		ReportFailure(ctx, method, "/fapi/v1/order", err)
+	if err := check(); err != nil {
 		return OrderResult{}, err
 	}
 	return result, nil
 }
 
-func (c *FuturesClient) request(ctx context.Context, method, path string, params url.Values, signed bool, dest any) (requestErr error) {
+func (c *FuturesClient) request(ctx context.Context, method, path string, params url.Values, signed bool, dest any, checks ...func() error) (requestErr error) {
 	if params == nil {
 		params = make(url.Values)
 	}
@@ -128,7 +132,7 @@ func (c *FuturesClient) request(ctx context.Context, method, path string, params
 	if signed {
 		req.Header.Set("X-MBX-APIKEY", c.key)
 	}
-	defer func() { ReportFailure(ctx, method, path, requestErr) }()
+	defer func() { reportResult(ctx, method, path, requestErr, checks) }()
 	response, err := c.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: futures transport failed", ErrNetwork)

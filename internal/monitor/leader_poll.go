@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
-	"net/http"
 	"order-monitor/internal/domain"
-	"order-monitor/internal/exchange"
 	"sort"
 	"strings"
 	"time"
@@ -50,7 +48,6 @@ func (p LeaderPoller) PollPortfolio(ctx context.Context, portfolio string, pageS
 		for _, raw := range batch.Fills {
 			observation, err := raw.Observation(portfolio)
 			if errors.Is(err, domain.ErrInvalidFillTime) {
-				exchange.ReportLeaderFailure(ctx, http.MethodPost, "lead-portfolio/order-history", err)
 				if !firstPoll {
 					if alertErr := p.Store.alertInvalidFill(ctx, portfolio, raw); alertErr != nil {
 						return alertErr
@@ -140,9 +137,7 @@ func (p LeaderPoller) PollPortfolio(ctx context.Context, portfolio string, pageS
 	observations := make([]Observation, 0, len(byOrder))
 	for key, group := range byOrder {
 		if key.UpdateTime > now.Add(5*time.Second).UnixMilli() {
-			err := errors.New("leader fill timestamp is in the future")
-			exchange.ReportLeaderFailure(ctx, http.MethodPost, "lead-portfolio/order-history", err)
-			return err
+			return errors.New("leader fill timestamp is in the future")
 		}
 		quantity, cost := new(big.Rat), new(big.Rat)
 		for value, amount := range group {

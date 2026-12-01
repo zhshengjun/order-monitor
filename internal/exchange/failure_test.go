@@ -10,7 +10,7 @@ import (
 
 func TestExchangeClientsReportBusinessAndMalformedResponses(t *testing.T) {
 	var notices []string
-	ctx := WithFailureReporter(context.Background(), func(route, reason string) {
+	ctx := WithResultReporter(context.Background(), func(route, reason string) {
 		notices = append(notices, route+" "+reason)
 	})
 	httpClient := func(body string) *http.Client {
@@ -30,9 +30,12 @@ func TestExchangeClientsReportBusinessAndMalformedResponses(t *testing.T) {
 	_, _ = futures.Positions(ctx)
 	futures.client.Transport = httpClient(`{}`).Transport
 	_, _ = futures.HedgeMode(ctx)
+	futures.client.Transport = httpClient(`{"dualSidePosition":true}`).Transport
+	_, _ = futures.HedgeMode(ctx)
 	want := []string{"GET " + leaderAPI + "lead-portfolio/detail HTTP 200，Binance 业务码 120125",
 		"GET /fapi/v3/positionRisk futures request failed: HTTP 200, Binance code -1021",
-		"GET /fapi/v1/positionSide/dual missing futures position mode"}
+		"GET /fapi/v1/positionSide/dual missing futures position mode",
+		"GET /fapi/v1/positionSide/dual "}
 	if len(notices) != len(want) {
 		t.Fatalf("notifications = %q", notices)
 	}

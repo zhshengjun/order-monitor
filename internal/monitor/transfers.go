@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"net/http"
 	"order-monitor/internal/exchange"
 	"order-monitor/internal/store"
 	"time"
@@ -33,10 +32,26 @@ func transfers(c *exchange.LeaderClient, ctx context.Context, target string, pag
 		return transferPage{}, err
 	}
 	var result transferPage
-	err = c.Request(ctx, "lead-portfolio/transfer-history", body, &result)
-	if err == nil && (result.List == nil || result.Total == "") {
-		err = errors.New("历史响应结构异常，未推进同步位置")
-		exchange.ReportLeaderFailure(ctx, http.MethodPost, "lead-portfolio/transfer-history", err)
+	checkPage := func() error {
+		if result.List == nil || result.Total == "" {
+			return errors.New("历史响应结构异常，未推进同步位置")
+		}
+		return nil
+	}
+	err = c.Request(ctx, "lead-portfolio/transfer-history", body, &result, checkPage, func() error {
+		for _, raw := range result.List {
+			var row transferRecord
+			if json.Unmarshal(raw, &row) != nil {
+				return errors.New("历史记录字段格式异常")
+			}
+			if _, err := row.Time.Int64(); err != nil || row.Coin == "" || row.Amount == nil || row.Type == nil {
+				return errors.New("历史记录字段缺失，未推进同步位置")
+			}
+		}
+		return nil
+	})
+	if err == nil {
+		err = checkPage()
 	}
 	return result, err
 }
@@ -110,9 +125,7 @@ func (s *Service) pollTransfers(ctx context.Context, c *exchange.LeaderClient, t
 		}
 		stamp, err := row.Time.Int64()
 		if err != nil || row.Coin == "" || row.Amount == nil || row.Type == nil {
-			err := errors.New("历史记录字段缺失，未推进同步位置")
-			exchange.ReportLeaderFailure(ctx, http.MethodPost, "lead-portfolio/transfer-history", err)
-			return err
+			return errors.New("历史记录字段缺失，未推进同步位置")
 		}
 		parsed = append(parsed, entry{raw, row, stamp})
 		if stamp > maxStamp {
