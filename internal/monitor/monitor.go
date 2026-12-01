@@ -15,25 +15,35 @@ type scheduledTarget struct {
 	failures, interval, pageSize int
 }
 
-func (s *Service) pollTarget(ctx context.Context, poller LeaderPoller, target scheduledTarget) error {
+func (s *Service) pollTarget(ctx context.Context, poller LeaderPoller, target *scheduledTarget) (time.Duration, error) {
 	if _, err := s.DB().ExecContext(ctx, "INSERT OR IGNORE INTO monitor_start(target,started_at) VALUES(?,?)", target.id, int64(target.started)); err != nil {
-		return err
+		return time.Second, err
 	}
 	err := poller.PollPortfolio(ctx, target.id, target.pageSize, time.UnixMilli(int64(target.started)), target.initialized)
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return 0, ctx.Err()
 	}
 	completed := float64(poller.Now().UnixMicro()) / 1e6
 	if err != nil {
 		delay := min(3600, max(target.interval, 1)*(1<<min(target.failures+1, 6)))
 		if _, saveErr := s.DB().ExecContext(ctx, "UPDATE targets SET failures=failures+1,error=?,next_check=? WHERE id=? AND enabled=1", err.Error(), completed+float64(delay), target.id); saveErr != nil {
-			return saveErr
+			return time.Second, saveErr
 		}
-		log.Printf("带单员 %s 轮询失败，%d 秒后重试：%v", target.id, delay, err)
-		return nil
+		target.failures++
+		return time.Duration(delay) * time.Second, err
 	}
 	_, err = s.DB().ExecContext(ctx, "UPDATE targets SET initialized=1,last_check=?,next_check=?,failures=0,error='' WHERE id=? AND enabled=1", completed, completed, target.id)
-	return err
+	if err != nil {
+		return time.Second, err
+	}
+	target.initialized = true
+	target.failures = 0
+	return 0, nil
+}
+
+type leaderWorker struct {
+	cancel context.CancelFunc
+	done   <-chan struct{}
 }
 
 // RunLeaderMonitor dispatches queued fills and starts one polling loop per
@@ -65,7 +75,7 @@ func (s *Service) RunLeaderMonitor(ctx context.Context, source *exchange.LeaderC
 		}
 	}()
 	defer func() { stopDispatch(); <-dispatchDone }()
-	running := map[string]bool{}
+	running := map[string]leaderWorker{}
 	var workers sync.WaitGroup
 	tick := time.NewTicker(500 * time.Millisecond)
 	defer tick.Stop()
@@ -85,7 +95,7 @@ func (s *Service) RunLeaderMonitor(ctx context.Context, source *exchange.LeaderC
 
 // startLeaderWorkers launches one goroutine per enabled leader that is not
 // already running.
-func (s *Service) startLeaderWorkers(ctx context.Context, source *exchange.LeaderClient, comparator *Comparator, running map[string]bool, workers *sync.WaitGroup) {
+func (s *Service) startLeaderWorkers(ctx context.Context, source *exchange.LeaderClient, comparator *Comparator, running map[string]leaderWorker, workers *sync.WaitGroup) {
 	targets, err := s.enabledTargets(ctx)
 	if err != nil {
 		log.Printf("读取带单员失败：%v", err)
@@ -97,34 +107,40 @@ func (s *Service) startLeaderWorkers(ctx context.Context, source *exchange.Leade
 			continue
 		}
 		seen[target.id] = true
-		if running[target.id] {
-			continue
+		if worker, ok := running[target.id]; ok {
+			select {
+			case <-worker.done:
+			default:
+				continue
+			}
 		}
-		running[target.id] = true
+		workerCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		running[target.id] = leaderWorker{cancel: cancel, done: done}
 		workers.Add(1)
 		go func(target scheduledTarget) {
 			defer workers.Done()
+			defer close(done)
 			poller := LeaderPoller{Source: source, Store: s, Comparator: comparator, Now: time.Now}
-			for ctx.Err() == nil {
-				started := time.Now()
-				if err := s.pollTarget(ctx, poller, target); err != nil && ctx.Err() == nil {
-					log.Printf("带单员 %s 轮询异常：%v", target.id, err)
+			var delay time.Duration
+			_ = Poll(workerCtx, func(ctx context.Context) error {
+				var err error
+				delay, err = s.pollTarget(ctx, poller, &target)
+				if err != nil && ctx.Err() == nil {
+					log.Printf("带单员 %s 轮询失败，%s 后重试：%v", target.id, delay, err)
 				}
-				wait := time.Duration(target.interval) * time.Second
-				if elapsed := time.Since(started); elapsed > wait {
-					wait = time.Second
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(wait):
-				}
-			}
+				return err
+			}, func(error) time.Duration { return delay })
 		}(target)
 	}
-	for id := range running {
+	for id, worker := range running {
 		if !seen[id] {
-			delete(running, id)
+			worker.cancel()
+			select {
+			case <-worker.done:
+				delete(running, id)
+			default:
+			}
 		}
 	}
 }

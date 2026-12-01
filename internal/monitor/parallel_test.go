@@ -49,8 +49,8 @@ func TestPollTargetFailureBacksOff(t *testing.T) {
 	poller := LeaderPoller{Source: testHistory{failPage: 1}, Store: s, Comparator: cache, Now: time.Now}
 	target := scheduledTarget{id: "a", started: float64(time.Now().UnixMilli()), interval: 2, pageSize: 20}
 	before := time.Now().Unix()
-	if err := s.pollTarget(ctx, poller, target); err != nil {
-		t.Fatal(err)
+	if delay, err := s.pollTarget(ctx, poller, &target); err == nil || delay != 4*time.Second {
+		t.Fatalf("delay=%v err=%v", delay, err)
 	}
 	var failures int
 	var next float64
@@ -59,5 +59,15 @@ func TestPollTargetFailureBacksOff(t *testing.T) {
 	}
 	if failures != 1 || next < float64(before+3) {
 		t.Fatalf("failures=%d next=%f", failures, next)
+	}
+	if delay, err := s.pollTarget(ctx, poller, &target); err == nil || delay != 8*time.Second {
+		t.Fatalf("consecutive failure: delay=%v err=%v", delay, err)
+	}
+	poller.Source = testHistory{}
+	if delay, err := s.pollTarget(ctx, poller, &target); err != nil || delay != 0 {
+		t.Fatalf("successful poll: delay=%v err=%v", delay, err)
+	}
+	if !target.initialized || target.failures != 0 {
+		t.Fatalf("target state after recovery: %+v", target)
 	}
 }
