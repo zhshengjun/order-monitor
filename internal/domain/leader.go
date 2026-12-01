@@ -68,6 +68,7 @@ type LeaderPage struct {
 type LeaderDetail struct {
 	ID            string      `json:"leadPortfolioId"`
 	Name          string      `json:"nickname"`
+	AvatarURL     string      `json:"avatarUrl,omitempty"`
 	MarginBalance json.Number `json:"marginBalance"`
 }
 
