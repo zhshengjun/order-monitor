@@ -122,6 +122,9 @@ func notificationText(name, kind string, stamp int64, body map[string]any) (stri
 	}
 	return title, text + "\n时间（UTC+8）：" + time.UnixMilli(stamp).In(time.FixedZone("UTC+8", 8*3600)).Format("2006-01-02 15:04:05")
 }
+
+const leaderNoticeMaxAge = 3 * time.Minute
+
 func (s *Service) deliverNext(ctx context.Context, client *http.Client) (bool, error) {
 	var id, event, stamp int64
 	var attempts int
@@ -152,20 +155,6 @@ func (s *Service) deliverNext(ctx context.Context, client *http.Client) (bool, e
 		_, err = s.DB().ExecContext(ctx, "UPDATE outbox SET status='cancelled' WHERE id=? AND status='pending'", id)
 		return true, err
 	}
-	if kind == "order" {
-		var f LeaderFill
-		if err = json.Unmarshal([]byte(bodyRaw), &f); err != nil {
-			return false, err
-		}
-		var update int64
-		if f.Updated != "" {
-			update, err = f.Updated.Int64()
-		}
-		if err != nil || update <= 0 || time.Now().UnixMilli()-update > 180000 {
-			_, err = s.DB().ExecContext(ctx, "UPDATE outbox SET status='cancelled',error='订单通知已过期' WHERE id=? AND status='pending'", id)
-			return true, err
-		}
-	}
 	if kind == "copy" {
 		if err = s.enrichCopy(ctx, client, event, body); err != nil {
 			return false, err
@@ -189,6 +178,20 @@ func (s *Service) deliverNext(ctx context.Context, client *http.Client) (bool, e
 	if wait {
 		_, err = s.DB().ExecContext(ctx, "UPDATE outbox SET next_try=? WHERE id=? AND status='pending'", float64(time.Now().UnixMilli())/1000+1, id)
 		return true, err
+	}
+	if kind == "order" {
+		var f LeaderFill
+		if err = json.Unmarshal([]byte(bodyRaw), &f); err != nil {
+			return false, err
+		}
+		var update int64
+		if f.Updated != "" {
+			update, err = f.Updated.Int64()
+		}
+		if err != nil || update <= 0 || time.Since(time.UnixMilli(update)) > leaderNoticeMaxAge {
+			_, err = s.DB().ExecContext(ctx, "UPDATE outbox SET status='cancelled',error='订单通知已过期' WHERE id=? AND status='pending'", id)
+			return true, err
+		}
 	}
 	title, message := notificationText(name, kind, stamp, body)
 	if mergedID != 0 {

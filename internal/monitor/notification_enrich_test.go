@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -17,15 +18,29 @@ func TestNotificationMergeWaitsForCopyAndMatchesOriginalOrder(t *testing.T) {
 	if err = store.InitializeMonitorTables(ctx); err != nil {
 		t.Fatal(err)
 	}
-	body := map[string]any{"symbol": "BTCUSDT", "side": "BUY", "positionSide": "LONG", "orderTime": int64(100), "orderUpdateTime": int64(100)}
+	stamp := time.Now().Add(-time.Minute).UnixMilli()
+	body := map[string]any{"symbol": "BTCUSDT", "side": "BUY", "positionSide": "LONG", "orderTime": stamp, "orderUpdateTime": stamp}
+	if _, err := store.DB().ExecContext(ctx, `INSERT INTO go_fill_work(body) VALUES(
+		json_object('Key', json_object('Portfolio','kol','Symbol','BTCUSDT','Side','BUY','PositionSide','LONG','UpdateTime',?)))`, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, wait, err := store.notificationMerge(ctx, "kol", "bark", "order", body); err != nil || !wait {
+		t.Fatalf("queued dispatch should delay notification: %v %v", wait, err)
+	}
 	key, err := RecordIdentity(body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = store.DB().ExecContext(ctx, `INSERT INTO copy_tasks(account_id,target_id,order_key,body,action,before_qty,lead_balance,client_id,state,created) VALUES(1,'kol',?,'{}','open','0','100','client','pending',?);
- INSERT INTO events(id,target,name,kind,body,stamp,historical) VALUES(1,'kol','KOL','order','{"symbol":"BTCUSDT","side":"BUY","positionSide":"LONG","orderTime":100,"orderUpdateTime":100}',100,0);
- INSERT INTO outbox(id,event,channel) VALUES(1,1,'bark')`, key, time.Now().UnixMilli())
+	if _, err := store.DB().ExecContext(ctx, `DELETE FROM go_fill_work;
+ INSERT INTO copy_tasks(account_id,target_id,order_key,body,action,before_qty,lead_balance,client_id,state,created) VALUES(1,'kol',?,'{}','open','0','100','client','pending',?)`, key+":2", stamp); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(body)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB().ExecContext(ctx, `INSERT INTO events(id,target,name,kind,body,stamp,historical) VALUES(1,'kol','KOL','order',?,?,0);
+ INSERT INTO outbox(id,event,channel) VALUES(1,1,'bark')`, string(raw), stamp); err != nil {
 		t.Fatal(err)
 	}
 	_, _, _, wait, err := store.notificationMerge(ctx, "kol", "bark", "order", body)

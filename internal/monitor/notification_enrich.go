@@ -108,13 +108,31 @@ func (s *Service) notificationMerge(ctx context.Context, target, channel, kind s
 		if err != nil {
 			return 0, "", "", false, err
 		}
-		rows, err := s.DB().QueryContext(ctx, "SELECT id,state,created FROM copy_tasks WHERE target_id=? AND order_key=?", target, key)
+		tx, err := s.DB().BeginTx(ctx, nil)
+		if err != nil {
+			return 0, "", "", false, err
+		}
+		defer tx.Rollback()
+		// Read dispatch work and copy tasks in the same snapshot: dispatch
+		// replaces one with the other in a single transaction.
+		stamp, stampErr := jsonNumber(body["orderUpdateTime"])
+		if stampErr == nil && time.Since(time.UnixMilli(stamp)) <= leaderNoticeMaxAge {
+			var queued bool
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM go_fill_work WHERE json_valid(body)
+				AND json_extract(body,'$.Key.Portfolio')=? AND json_extract(body,'$.Key.Symbol')=?
+				AND json_extract(body,'$.Key.Side')=? AND json_extract(body,'$.Key.PositionSide')=?
+				AND json_extract(body,'$.Key.UpdateTime')=?)`,
+				target, body["symbol"], body["side"], body["positionSide"], stamp).Scan(&queued)
+			if err != nil || queued {
+				return 0, "", "", queued, err
+			}
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT id,state,created FROM copy_tasks WHERE target_id=? AND (order_key=? OR order_key LIKE ?)", target, key, key+":%")
 		if err != nil {
 			return 0, "", "", false, err
 		}
 		ids := map[int64]bool{}
-		var earliest int64
-		pending := false
+		var earliest, latestPending int64
 		for rows.Next() {
 			var id, created int64
 			var state string
@@ -126,20 +144,22 @@ func (s *Service) notificationMerge(ctx context.Context, target, channel, kind s
 			if earliest == 0 || created < earliest {
 				earliest = created
 			}
-			pending = pending || state == "pending" || state == "submitted"
+			if state == "pending" || state == "submitted" {
+				latestPending = max(latestPending, created)
+			}
 		}
 		err = rows.Err()
 		rows.Close()
 		if err != nil {
 			return 0, "", "", false, err
 		}
-		if len(ids) == 0 || time.Now().UnixMilli()-earliest >= 30000 {
+		if len(ids) == 0 {
 			return 0, "", "", false, nil
 		}
-		if pending {
+		if latestPending > 0 && time.Since(time.UnixMilli(latestPending)) < leaderNoticeMaxAge {
 			return 0, "", "", true, nil
 		}
-		notices, err := s.DB().QueryContext(ctx, "SELECT e.body FROM events e JOIN outbox o ON o.event=e.id WHERE e.target=? AND e.kind='copy' AND e.stamp>=? AND o.channel=? AND o.status='pending'", target, earliest, channel)
+		notices, err := tx.QueryContext(ctx, "SELECT e.body FROM events e JOIN outbox o ON o.event=e.id WHERE e.target=? AND e.kind='copy' AND e.stamp>=? AND o.channel=? AND o.status='pending'", target, earliest, channel)
 		if err != nil {
 			return 0, "", "", false, err
 		}
@@ -193,7 +213,7 @@ func (s *Service) notificationMerge(ctx context.Context, target, channel, kind s
 		if err != nil {
 			return 0, "", "", false, err
 		}
-		if candidate == key {
+		if candidate == key || strings.HasPrefix(key, candidate+":") {
 			title, message := notificationText(name, "order", stamp, leader)
 			return id, title, message, false, nil
 		}
