@@ -221,7 +221,9 @@ dialog .section-title>button.quiet:hover:not(:disabled){background:#303741;color
 .account-tile .account-symbol{position:relative;overflow:hidden}
 .account-tile .account-symbol img.avatar{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}
 .account-tile .account-symbol span.avatar{display:none}
-.account-tile-name .account-lead-label{color:#e5bc42}
+.account-tile-title{display:flex;align-items:center;gap:6px;min-width:0}
+.account-tile-title .account-name{min-width:0}
+.account-lead-label{flex:none;padding:1px 5px;border:1px solid #625225;border-radius:4px;background:#39311c;color:#e5bc42;font-size:9px;line-height:1.35;white-space:nowrap}
 #account-form label[for="account-lead-portfolio"]{margin-bottom:7px}
 .account-lead-field{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .account-lead-field input{flex:1 1 11rem;min-width:0}
