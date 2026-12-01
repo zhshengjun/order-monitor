@@ -36,6 +36,7 @@ func (c *LeaderClient) Detail(ctx context.Context, portfolio string) (LeaderDeta
 	err := c.request(ctx, "lead-portfolio/detail?"+query.Encode(), nil, &detail)
 	if err == nil && (detail.ID != portfolio || detail.MarginBalance == "") {
 		err = errors.New("invalid leader portfolio detail")
+		ReportLeaderFailure(ctx, http.MethodGet, "lead-portfolio/detail", err)
 	}
 	return detail, err
 }
@@ -81,6 +82,7 @@ func (c *LeaderClient) history(ctx context.Context, portfolio string, page, size
 	}
 	if err == nil && (history.Fills == nil || history.Total == "") {
 		err = errors.New("invalid leader history page")
+		ReportLeaderFailure(ctx, http.MethodPost, "lead-portfolio/order-history", err)
 	}
 	return history, err
 }
@@ -104,7 +106,7 @@ func (c *LeaderClient) request(ctx context.Context, path string, data []byte, de
 	return c.requestWithPriority(ctx, path, data, dest, normalLeaderRequest)
 }
 
-func (c *LeaderClient) requestWithPriority(ctx context.Context, path string, data []byte, dest any, priority leaderRequestPriority) error {
+func (c *LeaderClient) requestWithPriority(ctx context.Context, path string, data []byte, dest any, priority leaderRequestPriority) (requestErr error) {
 	method := http.MethodGet
 	if data != nil {
 		method = http.MethodPost
@@ -121,6 +123,7 @@ func (c *LeaderClient) requestWithPriority(ctx context.Context, path string, dat
 	if err := c.budget.acquire(ctx, priority); err != nil {
 		return err
 	}
+	defer func() { ReportLeaderFailure(ctx, method, path, requestErr) }()
 	response, err := c.client.Do(req)
 	if err != nil {
 		return errors.New("leader API transport failed")
@@ -151,8 +154,11 @@ func (c *LeaderClient) requestWithPriority(ctx context.Context, path string, dat
 	if response.StatusCode != http.StatusOK || (decodeErr == nil && isFailure && code != "") {
 		return LeaderError{Status: response.StatusCode, Code: code, RetryAfter: retryAfter, Message: message}
 	}
-	if decodeErr != nil || len(payload.Data) == 0 || isFailure {
+	if decodeErr != nil || len(payload.Data) == 0 || string(payload.Data) == "null" || isFailure {
 		return errors.New("invalid leader API response")
 	}
-	return json.Unmarshal(payload.Data, dest)
+	if json.Unmarshal(payload.Data, dest) != nil {
+		return errors.New("invalid leader API response data")
+	}
+	return nil
 }

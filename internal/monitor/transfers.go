@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
 	"order-monitor/internal/exchange"
 	"order-monitor/internal/store"
 	"time"
@@ -34,7 +35,8 @@ func transfers(c *exchange.LeaderClient, ctx context.Context, target string, pag
 	var result transferPage
 	err = c.Request(ctx, "lead-portfolio/transfer-history", body, &result)
 	if err == nil && (result.List == nil || result.Total == "") {
-		return result, errors.New("历史响应结构异常，未推进同步位置")
+		err = errors.New("历史响应结构异常，未推进同步位置")
+		exchange.ReportLeaderFailure(ctx, http.MethodPost, "lead-portfolio/transfer-history", err)
 	}
 	return result, err
 }
@@ -108,7 +110,9 @@ func (s *Service) pollTransfers(ctx context.Context, c *exchange.LeaderClient, t
 		}
 		stamp, err := row.Time.Int64()
 		if err != nil || row.Coin == "" || row.Amount == nil || row.Type == nil {
-			return errors.New("历史记录字段缺失，未推进同步位置")
+			err := errors.New("历史记录字段缺失，未推进同步位置")
+			exchange.ReportLeaderFailure(ctx, http.MethodPost, "lead-portfolio/transfer-history", err)
+			return err
 		}
 		parsed = append(parsed, entry{raw, row, stamp})
 		if stamp > maxStamp {

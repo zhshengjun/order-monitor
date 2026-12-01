@@ -1,6 +1,7 @@
 package exchange
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -95,12 +96,14 @@ func (c *FuturesClient) orderRequest(ctx context.Context, method string, params 
 		return OrderResult{}, err
 	}
 	if result.OrderID == "" || result.Status == "" {
-		return OrderResult{}, errors.New("invalid futures order response")
+		err := errors.New("invalid futures order response")
+		ReportFailure(ctx, method, "/fapi/v1/order", err)
+		return OrderResult{}, err
 	}
 	return result, nil
 }
 
-func (c *FuturesClient) request(ctx context.Context, method, path string, params url.Values, signed bool, dest any) error {
+func (c *FuturesClient) request(ctx context.Context, method, path string, params url.Values, signed bool, dest any) (requestErr error) {
 	if params == nil {
 		params = make(url.Values)
 	}
@@ -125,6 +128,7 @@ func (c *FuturesClient) request(ctx context.Context, method, path string, params
 	if signed {
 		req.Header.Set("X-MBX-APIKEY", c.key)
 	}
+	defer func() { ReportFailure(ctx, method, path, requestErr) }()
 	response, err := c.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("%w: futures transport failed", ErrNetwork)
@@ -135,15 +139,18 @@ func (c *FuturesClient) request(ctx context.Context, method, path string, params
 	if err != nil || len(body) > 4_000_000 {
 		return errors.New("invalid futures response length")
 	}
-	if response.StatusCode != http.StatusOK {
-		failure := ExchangeError{Status: response.StatusCode}
-		var payload struct {
-			Code int `json:"code"`
-		}
-		if json.Unmarshal(body, &payload) == nil {
-			failure.Code = payload.Code
-		}
-		return failure
+	body = bytes.TrimSpace(body)
+	var failure struct {
+		Code int `json:"code"`
+	}
+	if response.StatusCode != http.StatusOK || len(body) > 0 && body[0] == '{' {
+		_ = json.Unmarshal(body, &failure)
+	}
+	if response.StatusCode != http.StatusOK || failure.Code < 0 {
+		return ExchangeError{Status: response.StatusCode, Code: failure.Code}
+	}
+	if string(body) == "null" {
+		return errors.New("null futures response")
 	}
 	if json.Unmarshal(body, dest) != nil {
 		return errors.New("invalid futures response")

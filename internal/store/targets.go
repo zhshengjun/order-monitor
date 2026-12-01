@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 
 	"order-monitor/internal/exchange"
@@ -24,10 +25,13 @@ func (s *SQLiteStore) AddTarget(ctx context.Context, c *exchange.LeaderClient, i
 	}
 	var detail LeaderDetail
 	if err := json.Unmarshal(data, &detail); err != nil {
+		exchange.ReportLeaderFailure(ctx, http.MethodGet, "lead-portfolio/detail", InputError("带单员详情响应字段格式异常"))
 		return err
 	}
 	if detail.ID != id || detail.MarginBalance == "" {
-		return InputError("详情缺少组合 ID 或余额")
+		err := InputError("详情缺少组合 ID 或余额")
+		exchange.ReportLeaderFailure(ctx, http.MethodGet, "lead-portfolio/detail", err)
+		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

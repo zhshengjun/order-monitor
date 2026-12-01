@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -64,8 +65,20 @@ func Run(resetToken bool) error {
 		return err
 	}
 	service := monitor.New(copy.New(core))
+	failures := make(chan monitor.ExchangeFailure, 256)
+	reportFailure := exchange.FailureReporter(func(route, reason string) {
+		select {
+		case failures <- monitor.ExchangeFailure{Route: route, Reason: reason}:
+		default:
+			log.Printf("Binance 接口异常通知队列已满 %s: %s", route, reason)
+		}
+	})
+	ctx = exchange.WithFailureReporter(ctx, reportFailure)
 	history := monitor.NewHistoryWorker(service, leader)
-	server := &http.Server{Addr: net.JoinHostPort(env("HOST", "127.0.0.1"), env("PORT", "8080")), Handler: api.Handler(core, service, leader, nil, token, os.Getenv("COOKIE_SECURE") == "1", history), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second}
+	handler := api.Handler(core, service, leader, nil, token, os.Getenv("COOKIE_SECURE") == "1", history)
+	server := &http.Server{Addr: net.JoinHostPort(env("HOST", "127.0.0.1"), env("PORT", "8080")), Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r.WithContext(exchange.WithFailureReporter(r.Context(), reportFailure)))
+	}), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second}
 	listener, err := net.Listen("tcp", server.Addr)
 	if err != nil {
 		return err
@@ -77,6 +90,9 @@ func Run(resetToken bool) error {
 	if err := core.ImportFillBaselines(ctx); err != nil {
 		return err
 	}
+	alertsDone := make(chan struct{})
+	go func() { defer close(alertsDone); service.RunExchangeAlerts(ctx, failures) }()
+	defer func() { cancel(); <-alertsDone }()
 	backgroundClient := &http.Client{Timeout: 15 * time.Second}
 	watchDone := make(chan struct{})
 	go func() { defer close(watchDone); service.RunCloseWatch(ctx, backgroundClient) }()

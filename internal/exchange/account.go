@@ -55,7 +55,9 @@ func (c *FuturesClient) HedgeMode(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	if mode.Hedged == nil {
-		return false, errors.New("missing futures position mode")
+		err := errors.New("missing futures position mode")
+		ReportFailure(ctx, http.MethodGet, "/fapi/v1/positionSide/dual", err)
+		return false, err
 	}
 	return *mode.Hedged, nil
 }
@@ -65,6 +67,9 @@ func (c *FuturesClient) MarketRules(ctx context.Context) ([]SymbolRules, error) 
 		Symbols []SymbolRules `json:"symbols"`
 	}
 	err := c.request(ctx, http.MethodGet, "/fapi/v1/exchangeInfo", nil, false, &exchange)
+	if err == nil && len(exchange.Symbols) == 0 {
+		ReportFailure(ctx, http.MethodGet, "/fapi/v1/exchangeInfo", errors.New("missing futures symbol rules"))
+	}
 	return exchange.Symbols, err
 }
 
@@ -98,6 +103,12 @@ func (c *FuturesClient) Market(ctx context.Context, symbol string, rules []Symbo
 	if err := c.request(ctx, http.MethodGet, "/fapi/v1/ticker/bookTicker", url.Values{"symbol": {symbol}}, false, &book); err != nil {
 		return Market{}, err
 	}
+	if _, bidErr := positiveDecimal(book.Bid, "bid"); bidErr != nil {
+		ReportFailure(ctx, http.MethodGet, "/fapi/v1/ticker/bookTicker", errors.New("invalid futures bid price"))
+	}
+	if _, askErr := positiveDecimal(book.Ask, "ask"); askErr != nil {
+		ReportFailure(ctx, http.MethodGet, "/fapi/v1/ticker/bookTicker", errors.New("invalid futures ask price"))
+	}
 	market.Bid, market.Ask = book.Bid, book.Ask
 	if !requireMark {
 		return market, nil
@@ -110,7 +121,12 @@ func (c *FuturesClient) Market(ctx context.Context, symbol string, rules []Symbo
 		return Market{}, err
 	}
 	if mark.Symbol != "" && mark.Symbol != symbol {
-		return Market{}, errors.New("标记价格响应交易对不一致")
+		err := errors.New("标记价格响应交易对不一致")
+		ReportFailure(ctx, http.MethodGet, "/fapi/v1/premiumIndex", err)
+		return Market{}, err
+	}
+	if _, priceErr := positiveDecimal(mark.Price, "mark price"); priceErr != nil {
+		ReportFailure(ctx, http.MethodGet, "/fapi/v1/premiumIndex", errors.New("invalid futures mark price"))
 	}
 	market.Mark = mark.Price
 	return market, nil
