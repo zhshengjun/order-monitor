@@ -86,3 +86,29 @@ func TestRealizedPnLRejectsIncompleteTradeHistory(t *testing.T) {
 		t.Fatal("missing task must fail")
 	}
 }
+
+func TestLeaderOrderHistoryPreservesPnLPerExchangeRow(t *testing.T) {
+	ctx := context.Background()
+	s, err := OpenService(ctx, filepath.Join(t.TempDir(), "monitor.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.DB().ExecContext(ctx, `INSERT INTO targets(id,name) VALUES('123','leader');
+		INSERT INTO leader_history VALUES
+		('123','loss',100,'{"symbol":"BTCUSDT","side":"SELL","positionSide":"LONG","orderTime":100,"orderUpdateTime":101,"executedQty":"1","avgPrice":"10","totalPnl":"-0.00012345"}'),
+		('123','profit',100,'{"symbol":"BTCUSDT","side":"SELL","positionSide":"LONG","orderTime":100,"orderUpdateTime":102,"executedQty":"2","avgPrice":"11","totalPnl":"20.25"}')`); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.Events(ctx, "123", "order", "close", 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pnls := map[any]bool{}
+	for _, row := range result["list"].([]map[string]any) {
+		pnls[row["body"].(map[string]any)["totalPnl"]] = true
+	}
+	if result["total"] != 2 || !pnls["-0.00012345"] || !pnls["20.25"] {
+		t.Fatalf("expected the original profit and loss values, got %+v", result)
+	}
+}

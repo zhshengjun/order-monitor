@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"order-monitor/internal/exchange"
-	"order-monitor/internal/store"
 	"strconv"
 	"sync"
 	"time"
@@ -141,32 +140,8 @@ func (h *HistoryWorker) savePage(ctx context.Context, target string, page int, p
 	}
 	complete := len(batch.Fills) == 0
 	if complete {
-		var started int64
-		if err = tx.QueryRowContext(ctx, "SELECT started_at FROM leader_history_sync WHERE target=?", target).Scan(&started); err != nil {
-			return err
-		}
-		rows, err := store.DashboardRows(ctx, tx, "SELECT body FROM records WHERE target=? AND kind='order' AND stamp>=?", target, started)
-		if err != nil {
-			return err
-		}
-		for _, row := range rows {
-			raw := row["body"].(string)
-			var fill LeaderFill
-			if err = json.Unmarshal([]byte(raw), &fill); err != nil {
-				return err
-			}
-			key, err := HistoryIdentity(fill)
-			if err != nil {
-				return err
-			}
-			stamp, err := strconv.ParseInt(fill.Created.String(), 10, 64)
-			if err != nil {
-				return err
-			}
-			if _, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO leader_history_stage VALUES(?,?,?,?)", target, key, stamp, raw); err != nil {
-				return err
-			}
-		}
+		// Live polling already writes raw fills to the staging table during a
+		// sync. The records table contains grouped execution signals instead.
 		for _, query := range []string{"DELETE FROM leader_history WHERE target=?", "INSERT INTO leader_history SELECT * FROM leader_history_stage WHERE target=?", "DELETE FROM leader_history_stage WHERE target=?"} {
 			if _, err = tx.ExecContext(ctx, query, target); err != nil {
 				return err

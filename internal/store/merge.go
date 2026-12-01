@@ -119,15 +119,16 @@ func MergeLeaderRecords(fills []domain.LeaderFill) ([]map[string]any, error) {
 }
 
 func mergeFillsToRecords(fills []domain.LeaderFill) ([]map[string]any, error) {
-	if len(fills) == 0 {
-		return []map[string]any{}, nil
-	}
 	merged, err := mergePersistedFills(fills)
 	if err != nil {
 		return nil, err
 	}
-	records := make([]map[string]any, 0, len(merged))
-	for _, f := range merged {
+	return fillsToRecords(merged)
+}
+
+func fillsToRecords(fills []domain.LeaderFill) ([]map[string]any, error) {
+	records := make([]map[string]any, 0, len(fills))
+	for _, f := range fills {
 		raw, err := json.Marshal(f)
 		if err != nil {
 			return nil, err
@@ -137,6 +138,9 @@ func mergeFillsToRecords(fills []domain.LeaderFill) ([]map[string]any, error) {
 			return nil, err
 		}
 		record["direction"] = direction(record)
+		if f.Pnl != "" {
+			record["totalPnl"] = f.Pnl.String()
+		}
 		cost, err := f.CumulativeNotional()
 		if err != nil {
 			return nil, err

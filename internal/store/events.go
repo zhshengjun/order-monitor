@@ -27,7 +27,7 @@ func (s *SQLiteStore) Events(ctx context.Context, target, kind, action string, p
 	if historical {
 		rows = []map[string]any{}
 		if kind == "leader" || kind == "order" {
-			records, err := mergeFillsToRecords(leaderHistoryFills(ctx, tx, target))
+			records, err := fillsToRecords(leaderHistoryFills(ctx, tx, target))
 			if err != nil {
 				return nil, err
 			}
