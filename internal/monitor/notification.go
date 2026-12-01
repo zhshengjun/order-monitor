@@ -8,12 +8,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math/big"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
+
+var notificationNetworkError = errors.New("通知服务网络连接失败")
+
+const notificationNetworkRetryMax = 60 * time.Second
 
 func sendNotification(ctx context.Context, client *http.Client, settings map[string]any, channel, title, message string) error {
 	var endpoint string
@@ -39,7 +44,7 @@ func sendNotification(ctx context.Context, client *http.Client, settings map[str
 	req.Header.Set("Content-Type", "application/json")
 	response, err := client.Do(req)
 	if err != nil {
-		return errors.New("通知服务网络连接失败")
+		return notificationNetworkError
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -229,14 +234,25 @@ func (s *Service) deliverNext(ctx context.Context, client *http.Client) (bool, e
 				return false, e
 			}
 		}
+		if _, e = tx.ExecContext(ctx, "UPDATE outbox SET error='',next_try=0 WHERE channel=? AND status='pending' AND error=?", channel, notificationNetworkError.Error()); e != nil {
+			return false, e
+		}
 		return true, tx.Commit()
 	}
 	attempts++
 	delay := min(3600, 10*(1<<min(attempts, 8)))
+	if errors.Is(err, notificationNetworkError) {
+		delay = min(delay, int(notificationNetworkRetryMax/time.Second))
+	}
 	_, saveErr := s.DB().ExecContext(ctx, "UPDATE outbox SET attempts=?,next_try=?,error=? WHERE id=?", attempts, time.Now().Unix()+int64(delay), err.Error(), id)
 	return true, errors.Join(err, saveErr)
 }
 func (s *Service) RunNotifications(ctx context.Context, client *http.Client) {
+	// Bring forward network retries created by older versions with a longer backoff.
+	if _, err := s.DB().ExecContext(ctx, "UPDATE outbox SET next_try=MIN(next_try,?) WHERE status='pending' AND error=?",
+		time.Now().Add(notificationNetworkRetryMax).Unix(), notificationNetworkError.Error()); err != nil && ctx.Err() == nil {
+		log.Printf("缩短通知网络错误重试时间失败：%v", err)
+	}
 	for ctx.Err() == nil {
 		worked, err := s.deliverNext(ctx, client)
 		if err == nil && worked {

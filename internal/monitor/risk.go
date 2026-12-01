@@ -22,7 +22,7 @@ const healthInterval = 5 * time.Minute
 // RunRiskMonitor performs periodic account health checks and position
 // reconciliation. Over-attribution and invalid keys trip an account breaker.
 func (s *Service) RunRiskMonitor(ctx context.Context, client *http.Client) {
-	s.runHealth(ctx, client)
+	s.runHealth(ctx, client, false)
 	s.runReconcile(ctx, client)
 	risk := time.NewTicker(riskInterval)
 	defer risk.Stop()
@@ -33,20 +33,24 @@ func (s *Service) RunRiskMonitor(ctx context.Context, client *http.Client) {
 		case <-ctx.Done():
 			return
 		case <-risk.C:
+			s.runHealth(ctx, client, true)
 			s.runReconcile(ctx, client)
 		case <-health.C:
-			s.runHealth(ctx, client)
+			s.runHealth(ctx, client, false)
 		}
 	}
 }
 
-func (s *Service) accounts(ctx context.Context) ([]struct {
+func (s *Service) accounts(ctx context.Context, recoveryOnly ...bool) ([]struct {
 	ID     int64
 	Name   string
 	Key    string
 	Secret string
 }, error) {
-	rows, err := s.DB().QueryContext(ctx, "SELECT id,name,api_key,api_secret FROM futures_accounts ORDER BY id")
+	retry := len(recoveryOnly) > 0 && recoveryOnly[0]
+	rows, err := s.DB().QueryContext(ctx, `SELECT a.id,a.name,a.api_key,a.api_secret FROM futures_accounts a
+	WHERE NOT ? OR EXISTS(SELECT 1 FROM account_health h WHERE h.account_id=a.id AND h.ok=0)
+	OR EXISTS(SELECT 1 FROM alerts WHERE key='account-health:'||a.id AND status='active') ORDER BY a.id`, retry)
 	if err != nil {
 		return nil, err
 	}
@@ -72,17 +76,22 @@ func (s *Service) accounts(ctx context.Context) ([]struct {
 	return accounts, rows.Err()
 }
 
-func (s *Service) runHealth(ctx context.Context, client *http.Client) {
-	accounts, err := s.accounts(ctx)
+func (s *Service) runHealth(ctx context.Context, client *http.Client, recoveryOnly bool) {
+	accounts, err := s.accounts(ctx, recoveryOnly)
 	if err != nil {
 		log.Printf("账户健康检查读取账号失败：%v", err)
 		return
 	}
 	for _, account := range accounts {
-		s.refreshAccountRisk(ctx, client, account.ID, account.Key, account.Secret)
+		if !recoveryOnly {
+			s.refreshAccountRisk(ctx, client, account.ID, account.Key, account.Secret)
+		}
 		status, checkErr := exchange.CheckAccount(ctx, client, account.Key, account.Secret)
 		accountID := account.ID
 		ok := checkErr == nil && status.CanTrade
+		if recoveryOnly && !ok {
+			continue
+		}
 		message := ""
 		if checkErr != nil {
 			message = checkErr.Error()
