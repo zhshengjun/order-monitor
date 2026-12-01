@@ -39,8 +39,8 @@ function positionMarginUsage(initialMargin,walletBalance){
  if(!margin||!wallet||margin.n<0n||wallet.n<=0n)return {text:'—',status:'',className:''};
  const used=margin.n*wallet.d*100n,total=wallet.n*margin.d;
  const text=formatRatio(initialMargin,walletBalance);
- if(used>=total*30n)return {text,status:'⚠️',className:'negative'};
- if(used>=total*15n)return {text,status:'',className:'warning'};
+ if(used>=total*20n)return {text,status:'⚠️',className:'negative'};
+ if(used>total*10n)return {text,status:'',className:'warning'};
  return {text,status:'',className:'positive'};
 }
 function marginRatio(positions){const pct=positions.map(p=>{const maint=decimalParts(p.maintMargin),margin=decimalParts(p.isolatedMargin);const pnl=decimalParts(p.unRealizedProfit),init=decimalParts(p.positionInitialMargin);const used=margin&&margin.d>0n?margin:(init&&pnl?{n:init.n+pnl.n,d:init.d}:null);if(!maint||!used||used.n<=0n)return null;return Number((maint.n*1000000n/used.n))/10000});const values=pct.filter(v=>v!==null);if(!values.length)return null;return values.reduce((a,b)=>a>b?a:b,0)}
