@@ -18,7 +18,8 @@ const (
 	backfillLeaderRequest
 
 	// Local pacing for the web endpoint, whose upstream quota is unpublished.
-	leaderRequestSpacing = 250 * time.Millisecond
+	leaderRequestSpacing    = 250 * time.Millisecond
+	liveOrderRequestSpacing = 2 * time.Second
 	// BackfillRequestSpacing is the minimum time between history backfill requests.
 	BackfillRequestSpacing = 5 * time.Second
 )
@@ -28,6 +29,7 @@ var ErrLeaderBudgetBusy = errors.New("leader request budget is busy")
 type leaderRequestBudget struct {
 	mu           sync.Mutex
 	next         time.Time
+	liveNext     time.Time
 	backfillNext time.Time
 	cooldown     time.Time
 	liveWaiting  int
@@ -53,11 +55,18 @@ func (b *leaderRequestBudget) acquire(ctx context.Context, priority leaderReques
 		if b.cooldown.After(ready) {
 			ready = b.cooldown
 		}
+		if priority == liveLeaderRequest && b.liveNext.After(ready) {
+			ready = b.liveNext
+		}
 		wait := ready.Sub(now)
-		priorityBlocked := priority != liveLeaderRequest && b.liveWaiting > 0
+		priorityBlocked := b.liveWaiting > 0 && (priority == backfillLeaderRequest ||
+			(priority == normalLeaderRequest && !b.liveNext.After(now)))
 		backfillBlocked := priority == backfillLeaderRequest && b.backfillNext.After(now)
 		if wait <= 0 && !priorityBlocked && !backfillBlocked {
 			b.next = now.Add(leaderRequestSpacing)
+			if priority == liveLeaderRequest {
+				b.liveNext = now.Add(liveOrderRequestSpacing)
+			}
 			if priority == backfillLeaderRequest {
 				b.backfillNext = now.Add(BackfillRequestSpacing)
 			}

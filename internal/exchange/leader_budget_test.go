@@ -109,3 +109,26 @@ func TestHistoryBackfillLimitCooldown(t *testing.T) {
 		}
 	}
 }
+
+func TestLiveOrderSpacingSharedAcrossPolls(t *testing.T) {
+	var budget leaderRequestBudget
+	ctx := context.Background()
+	if err := budget.acquire(ctx, liveLeaderRequest); err != nil {
+		t.Fatal(err)
+	}
+	if spacing := budget.liveNext.Sub(budget.next) + leaderRequestSpacing; spacing != 2*time.Second {
+		t.Fatalf("unexpected live order spacing: %s", spacing)
+	}
+	budget.next = time.Time{}
+	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
+	defer cancel()
+	if err := budget.acquire(waitCtx, liveLeaderRequest); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("next live poll must wait for the shared interval: %v", err)
+	}
+	budget.liveWaiting = 1
+	normalCtx, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer stop()
+	if err := budget.acquire(normalCtx, normalLeaderRequest); err != nil {
+		t.Fatalf("normal request should fit between live polls: %v", err)
+	}
+}
