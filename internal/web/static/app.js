@@ -65,7 +65,7 @@ list.addEventListener('pointermove',e=>{const d=reorderDrag;if(!d||d.pointer!==e
 function finish(e,cancelled){const d=reorderDrag;if(!d||d.pointer!==e.pointerId)return;reorderDrag=null;if(d.ghost)d.ghost.remove();clearDragMarker();if(d.moved){suppressSortClick=true;setTimeout(()=>{suppressSortClick=false},0)}if(!cancelled&&d.moved&&d.target)saveOrder(d.kind,d.id,d.target,d.side);else refresh()}
 list.addEventListener('pointerup',e=>finish(e,false));list.addEventListener('pointercancel',e=>finish(e,true));}
 function toast(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').hidden=true,5000)}
-async function api(path, body){const response=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await response.json();if(!response.ok){if(response.status===401){$('#dashboard').hidden=true;$('#login').hidden=false}const error=new Error(data.error||'请求失败');error.code=data.code;throw error}return data}
+async function api(path, body){const response=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await response.json();if(!response.ok){if(response.status===401)showLogin();const error=new Error(data.error||'请求失败');error.code=data.code;throw error}return data}
 function image(url){try{const u=new URL(url);if(u.protocol==='https:')return `<img class="avatar" src="${esc(u.href)}" alt="" draggable="false">`}catch{}return '<span class="avatar"></span>'}
 function leaderImage(t){const avatar=image(t.detail.avatarUrl);return avatar.startsWith('<span')?`<span class="avatar leader-avatar-fallback">${esc(Array.from(t.name||'?')[0])}</span>`:avatar}
 function confirmLeaderDelete(name){const dialog=$('#confirm-leader-delete');$('#confirm-leader-delete-description').textContent='删除 '+name+' 后，相关记录和配置将被删除，此操作无法撤销。';dialog.returnValue='';return new Promise(resolve=>{dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'),{once:true});dialog.showModal()})}
@@ -134,7 +134,9 @@ function openRecords(type,id,name){recordScope={type,id:String(id)};page=1;$('#r
 function eventRow(e){const b=e.body;const time=`<td>${esc(date(e.stamp))}<small>${esc(e.name)}${e.historical?' · 历史基线':''}</small>${e.kind==='order'?`<small>发现延迟 ${formatDiscovery(e.discovery_delay_ms)}</small>`:''}</td>`;if(e.kind==='copy')return `<tr>${time}<td>跟单结果</td><td colspan="5">${esc(b.message)}</td></tr>`;if(e.kind==='order'){const pnl=b.direction==='开多'||b.direction==='开空'?'-':b.totalPnl;const pnlClass=pnl==null||pnl===''||pnl==='-'?'':Number(pnl)<0?'negative':'positive';return `<tr>${time}<td><strong>${esc(b.symbol)}</strong><small>${esc(b.type)}${b.updated?' · 记录更新':''}</small></td><td>${directionTag(b.direction,b.positionSide)}</td><td>${fmt(b.executedQty,8)}<small>${esc(b.baseAsset)}</small></td><td>${formatPrice(b.avgPrice)}</td><td>${formatMoney(b.notional)}<small>${esc(b.quoteAsset)}</small></td><td class="${pnlClass}">${pnl==null||pnl===''?'—':esc(pnl)}</td></tr>`;}
 const label={LEAD_WITHDRAW:'转出',LEAD_DEPOSIT:'转入',LEAD_INVEST:'初始投入'}[b.transType]||b.transType;return `<tr>${time}<td>${esc(b.coin)}<small>资金划转</small></td><td><span class="tag">${esc(label)}</span></td><td>—</td><td>—</td><td>${formatMoney(b.amount)}<small>${esc(b.coin)}</small></td><td>${esc(b.from)}<small>→ ${esc(b.to)}</small></td></tr>`}
 $('#login-form').addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/login',{token:$('#token').value});$('#token').value='';$('#login').hidden=true;$('#dashboard').hidden=false;settingsLoaded=false;await refresh()}catch(e){toast(e.message)}});
-function showLogin(){snapshotCache.clear();selectedAccountId=null;$('#dashboard').hidden=true;$('#login').hidden=false}
+function showLogin(){
+ for(const id of ['#login-token-dialog','#settings-dialog','#settings-menu-dialog'])$(id).close();
+ snapshotCache.clear();selectedAccountId=null;$('#dashboard').hidden=true;$('#login').hidden=false}
 $('#logout').addEventListener('click',async()=>{await api('/api/logout',{});showLogin()});
 const loginTokenForm=$('#login-token-form'),loginTokenDialog=$('#login-token-dialog');
 $('#open-login-token').addEventListener('click',()=>{loginTokenForm.reset();loginTokenDialog.showModal()});
@@ -148,13 +150,15 @@ loginTokenForm.addEventListener('submit',async e=>{
  submit.disabled=true;
  try{
   await api('/api/login-token',{current_token:current_token.value,new_token:new_token.value});
-  loginTokenDialog.close();showLogin();toast('Token 已修改，请使用新 Token 登录');
+  showLogin();toast('Token 已修改，请使用新 Token 登录');
  }catch(err){
   if($('#login').hidden===false)loginTokenDialog.close();
   toast(err.message);
  }finally{submit.disabled=false}
 });
-document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b===button));$('#overview').hidden=button.dataset.tab!=='overview';$('#settings').hidden=button.dataset.tab!=='settings'}));
+const settingsMenuDialog=$('#settings-menu-dialog');
+$('#open-settings-menu').addEventListener('click',()=>settingsMenuDialog.showModal());
+$('#close-settings-menu').addEventListener('click',()=>settingsMenuDialog.close());
 setupOrdering('#targets');setupOrdering('#account-list');
 $('#targets').addEventListener('click',async e=>{
  const notice=e.target.closest('[data-leader-notifications]');
@@ -215,7 +219,7 @@ async function search(){
 }
 $('#search-form').addEventListener('submit',e=>{e.preventDefault();searchQuery=$('#query').value.trim();searchPage=1;search()});$('#search-prev').addEventListener('click',()=>{searchPage--;search()});$('#search-next').addEventListener('click',()=>{searchPage++;search()});
 $('#search-results').addEventListener('click',async e=>{const selection=e.target.closest('[data-select-portfolio]');if(selection){$('#account-form').elements.lead_portfolio_id.value=selection.dataset.selectPortfolio;searchDialog.close();return}const button=e.target.closest('[data-add]');if(!button)return;button.disabled=true;try{await api('/api/targets',{id:button.dataset.add});button.textContent='已添加';toast('已添加，正在同步历史');await refresh()}catch(e){button.disabled=false;toast(e.message)}});
-$('#settings-form').addEventListener('submit',async e=>{e.preventDefault();const form=e.target;const data={};for(const el of form.elements){if(el.name)data[el.name]=el.type==='checkbox'?el.checked:el.value}data.page_size=Number(data.page_size);if(data.interval!==undefined)data.interval=Number(data.interval);try{await api('/api/settings',data);form.elements.telegram_token.value='';form.elements.bark_key.value='';form.elements.clear_telegram_token.checked=false;form.elements.clear_bark_key.checked=false;settingsLoaded=false;$('#settings-dialog').close();await refresh();toast('设置已保存')}catch(e){toast(e.message)}});
+$('#settings-form').addEventListener('submit',async e=>{e.preventDefault();const form=e.target;const data={};for(const el of form.elements){if(el.name)data[el.name]=el.type==='checkbox'?el.checked:el.value}data.page_size=Number(data.page_size);if(data.interval!==undefined)data.interval=Number(data.interval);try{await api('/api/settings',data);form.elements.telegram_token.value='';form.elements.bark_key.value='';form.elements.clear_telegram_token.checked=false;form.elements.clear_bark_key.checked=false;settingsLoaded=false;$('#settings-dialog').close();settingsMenuDialog.close();await refresh();toast('设置已保存')}catch(e){toast(e.message)}});
 for(const id of ['#filter-kind'])$(id).addEventListener('change',()=>{page=1;loadEvents().catch(e=>toast(e.message))});$('#prev').addEventListener('click',()=>{page--;loadEvents().catch(e=>toast(e.message))});$('#next').addEventListener('click',()=>{page++;loadEvents().catch(e=>toast(e.message))});
 setInterval(()=>{if(!$('#dashboard').hidden)scheduleSnapshots()},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('#dashboard').hidden)scheduleSnapshots()});(async()=>{try{await api('/api/state');$('#login').hidden=true;$('#dashboard').hidden=false;await refresh()}catch{$('#dashboard').hidden=true;$('#login').hidden=false}finally{if($('#dashboard').hidden&&$('#login').hidden)$('#login').hidden=false;const boot=$('#boot');if(boot)boot.remove();requestAnimationFrame(()=>document.documentElement.classList.remove('booting'))}})();setInterval(refresh,5000);
 
