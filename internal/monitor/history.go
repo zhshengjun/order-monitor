@@ -127,7 +127,7 @@ func (h *HistoryWorker) page(ctx context.Context, target string) error {
 	}
 	if err != nil {
 		failures++
-		delays := [...]int{10, 20, 30, 60, 120, 240, 480, 900}
+		delays := [...]int{3, 5, 10, 60, 120, 240, 480, 900}
 		delay := delays[min(failures-1, len(delays)-1)]
 		_, saveErr := h.store.DB().ExecContext(ctx, "UPDATE leader_history_sync SET error=?,next_check=?,failures=? WHERE target=?", err.Error(), float64(time.Now().UnixMilli())/1000+float64(delay), failures, target)
 		return errors.Join(err, saveErr)

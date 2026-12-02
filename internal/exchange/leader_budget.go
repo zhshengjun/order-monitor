@@ -90,7 +90,7 @@ func (b *leaderRequestBudget) observe(priority leaderRequestPriority, status int
 	case status == http.StatusTeapot:
 		until = now.Add(2 * time.Minute)
 	case priority == backfillLeaderRequest && status == http.StatusOK && code == "11012005":
-		until = now.Add(10 * time.Second)
+		until = now.Add(3 * time.Second)
 	case status == http.StatusTooManyRequests, code == "-1003", code == "11012005",
 		strings.Contains(message, "too many requests"),
 		strings.Contains(message, "rate limit exceeded"),

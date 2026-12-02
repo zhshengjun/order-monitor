@@ -97,7 +97,7 @@ func TestHistoryBackfillLimitCooldown(t *testing.T) {
 		retryAfter string
 		want       time.Duration
 	}{
-		{backfillLeaderRequest, "", 10 * time.Second},
+		{backfillLeaderRequest, "", 3 * time.Second},
 		{backfillLeaderRequest, "45", 45 * time.Second},
 		{liveLeaderRequest, "", time.Minute},
 	} {
