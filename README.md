@@ -11,7 +11,7 @@
 - 展示当前带单余额及资金转入 / 转出历史；只对实际资金划转发送通知。
 - 每个带单员独立持续轮询，处理完一轮即进入下一轮，失败退避基数默认 5 秒；每页数量 1～20 条，默认 20 条。
 - SQLite 持久化数据、同步位置、通知队列；重启去重、故障退避、两种通知渠道独立重试。
-- 单容器部署，使用固定版本 urllib3 实现连接复用；GitHub Actions 测试并发布 amd64 / arm64 镜像到 GHCR。
+- 单容器部署，使用 Go HTTP 客户端复用连接；GitHub Actions 测试并发布 amd64 / arm64 镜像到 GHCR。
 
 ## Docker 部署
 
@@ -19,7 +19,7 @@
 git clone https://github.com/zhshengjun/order-monitor.git
 cd order-monitor
 cp .env.example .env
-python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
+openssl rand -hex 32
 ```
 
 把生成的随机口令填入 `.env` 的 `ADMIN_TOKEN`，然后：
@@ -156,7 +156,6 @@ internal/monitor       带单员轮询、历史回填、划转、通知与保证
 internal/api           管理页面与 JSON API
 internal/app           启动与后台任务编排
 internal/web           内嵌前端静态资源
-legacy/python          行为标准：迁移前的 Python 实现与测试
 legacy/go-engine       迁移初期的 Go 半成品归档，不参与构建
 ```
 
@@ -168,7 +167,7 @@ go vet ./...
 node --check internal/web/static/app.js
 ```
 
-测试覆盖订单身份去重、增量成交、倍数冻结、全平 / 部分平仓归属、待确认预留、超时查询不重发、虚拟仓位跟踪、通知合并等。测试使用临时 SQLite 和假上游，不发送真实消息。Python 参考实现的测试保留在 `legacy/python/tests`。
+测试覆盖订单身份去重、增量成交、倍数冻结、全平 / 部分平仓归属、待确认预留、超时查询不重发、虚拟仓位跟踪、通知合并等。测试使用临时 SQLite 和假上游，不发送真实消息。
 
 ## 从 Python 版迁移
 

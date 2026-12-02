@@ -82,7 +82,7 @@ jobs:
             if curl -fsS http://127.0.0.1:18080/healthz; then break; fi
             sleep 1
           done
-          curl -fsS -b /tmp/monitor-cookies http://127.0.0.1:18080/api/state | python -c "import json,sys; assert json.load(sys.stdin)['settings']['interval']==42"
+          curl -fsS -b /tmp/monitor-cookies http://127.0.0.1:18080/api/state | jq -e '.settings.interval == 42'
       - uses: docker/login-action@v4.8.0
         if: github.event_name != 'pull_request'
         with:
