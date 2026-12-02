@@ -130,6 +130,37 @@ func notificationText(name, kind string, stamp int64, body map[string]any) (stri
 
 const leaderNoticeMaxAge = 3 * time.Minute
 
+func decodeNotice(raw string, body *map[string]any) error {
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	// The order identity uses exact integer millisecond timestamps.
+	decoder.UseNumber()
+	return decoder.Decode(body)
+}
+
+func mergedTradeText(leader, copyResult string) string {
+	instrument, leader, _ := strings.Cut(leader, "\n")
+	copyHeader, copyDetails, _ := strings.Cut(copyResult, "\n")
+	if status, ok := strings.CutPrefix(copyHeader, instrument+"，状态 "); ok {
+		if status == "FILLED" {
+			status = "已成交"
+		}
+		copyResult = "状态：" + status + "\n" + copyDetails
+	}
+	leader = strings.NewReplacer(
+		"\n均价：", " · 均价：",
+		"时间（UTC+8）：", "成交时间（UTC+8）：",
+	).Replace(leader)
+	copyResult = strings.NewReplacer(
+		"实际成交数量：", "数量：",
+		"\n实际成交均价：", " · 均价：",
+		"本笔平仓对应保证金（估算）：", "保证金（估算）：",
+		"本笔预估保证金：", "保证金（估算）：",
+		"本笔已实现盈亏（不含手续费）：", "已实现盈亏（未扣手续费）：",
+		"时间（UTC+8）：", "结果时间（UTC+8）：",
+	).Replace(copyResult)
+	return instrument + "\n\n【带单成交】\n" + leader + "\n\n【我的跟单】\n" + copyResult
+}
+
 func (s *Service) deliverNext(ctx context.Context, client *http.Client) (bool, error) {
 	var id, event, stamp int64
 	var attempts int
@@ -153,7 +184,7 @@ func (s *Service) deliverNext(ctx context.Context, client *http.Client) (bool, e
 		return false, err
 	}
 	var body map[string]any
-	if err = json.Unmarshal([]byte(bodyRaw), &body); err != nil {
+	if err = decodeNotice(bodyRaw, &body); err != nil {
 		return false, err
 	}
 	if settings[channel+"_enabled"] != true {
@@ -165,15 +196,14 @@ func (s *Service) deliverNext(ctx context.Context, client *http.Client) (bool, e
 			return false, err
 		}
 	}
-	if combinedRaw, absorb, e := s.combineBatch(ctx, event, channel, kind, bodyRaw, body); e != nil {
-		return false, e
-	} else if len(absorb) > 0 {
+	combinedRaw, absorbed, err := s.combineBatch(ctx, event, target, channel, kind, bodyRaw, body)
+	if err != nil {
+		return false, err
+	}
+	if len(absorbed) > 0 && combinedRaw != "" {
 		bodyRaw = combinedRaw
-		if err = json.Unmarshal([]byte(bodyRaw), &body); err != nil {
+		if err = decodeNotice(bodyRaw, &body); err != nil {
 			return false, err
-		}
-		if _, e = s.DB().ExecContext(ctx, "UPDATE outbox SET status='cancelled',error='已合并到后续通知' WHERE status='pending' AND event IN (?"+strings.Repeat(",?", len(absorb)-1)+")", int64Slice(absorb)...); e != nil {
-			return false, e
 		}
 	}
 	mergedID, leaderTitle, leaderMessage, wait, err := s.notificationMerge(ctx, target, channel, kind, body)
@@ -200,21 +230,8 @@ func (s *Service) deliverNext(ctx context.Context, client *http.Client) (bool, e
 	}
 	title, message := notificationText(name, kind, stamp, body)
 	if mergedID != 0 {
-		lines := strings.Split(leaderMessage, "\n")
-		copyLines := strings.Split(message, "\n")
-		header := lines[0]
-		lines[len(lines)-1] = strings.Replace(lines[len(lines)-1], "时间（UTC+8）：", "订单时间（UTC+8）：", 1)
-		copyLines[len(copyLines)-1] = strings.Replace(copyLines[len(copyLines)-1], "时间（UTC+8）：", "结果时间（UTC+8）：", 1)
-		prefix := header + "，状态 "
-		if strings.HasPrefix(copyLines[0], prefix) {
-			status := strings.TrimPrefix(copyLines[0], prefix)
-			if status == "FILLED" {
-				status = "已成交（FILLED）"
-			}
-			copyLines[0] = "状态：" + status
-		}
 		title = strings.Replace(leaderTitle, "交易操作", "交易与跟单", 1)
-		message = header + "\n\n【带单交易】\n" + strings.Join(lines[1:], "\n") + "\n\n【我的跟单】\n" + strings.Join(copyLines, "\n")
+		message = mergedTradeText(leaderMessage, message)
 	}
 	err = sendNotification(ctx, client, settings, channel, title, message)
 	if ctx.Err() != nil {
@@ -231,6 +248,12 @@ func (s *Service) deliverNext(ctx context.Context, client *http.Client) (bool, e
 		}
 		if mergedID != 0 {
 			if _, e = tx.ExecContext(ctx, "UPDATE outbox SET status='sent',error='' WHERE id=? AND status='pending'", mergedID); e != nil {
+				return false, e
+			}
+		}
+		if len(absorbed) > 0 {
+			args := append([]any{channel}, int64Slice(absorbed)...)
+			if _, e = tx.ExecContext(ctx, "UPDATE outbox SET status='cancelled',error='已合并到后续通知' WHERE status='pending' AND channel=? AND event IN (?"+strings.Repeat(",?", len(absorbed)-1)+")", args...); e != nil {
 				return false, e
 			}
 		}

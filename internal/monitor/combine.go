@@ -17,7 +17,7 @@ const sameBatchWindowMS = 15000
 // combineBatch folds pending notifications of the same exchange order (same
 // orderTime) into one message, keeping only the latest cumulative state.
 // Returns the extra outbox IDs that were absorbed.
-func (s *Service) combineBatch(ctx context.Context, event int64, channel, kind, bodyRaw string, body map[string]any) (string, []int64, error) {
+func (s *Service) combineBatch(ctx context.Context, event int64, target, channel, kind, bodyRaw string, body map[string]any) (string, []int64, error) {
 	if kind != "order" && kind != "copy" {
 		return bodyRaw, nil, nil
 	}
@@ -44,9 +44,9 @@ func (s *Service) combineBatch(ctx context.Context, event int64, channel, kind, 
 	}
 	switch kind {
 	case "order":
-		return s.combineLeaderOrder(ctx, base, event, bodyRaw, body, stamp)
+		return s.combineLeaderOrder(ctx, base, event, target, channel, bodyRaw, body, stamp)
 	default:
-		return s.combineCopyTasks(base, event, bodyRaw, channel)
+		return s.combineCopyTasks(ctx, base, event, target, channel)
 	}
 }
 
@@ -95,13 +95,13 @@ func (s *Service) batchBaseKey(ctx context.Context, tx *sql.Tx, kind string, bod
 	return groupKey(symbol, side, position, created), nil
 }
 
-func (s *Service) combineLeaderOrder(ctx context.Context, base string, event int64, bodyRaw string, body map[string]any, stamp int64) (string, []int64, error) {
+func (s *Service) combineLeaderOrder(ctx context.Context, base string, event int64, target, channel, bodyRaw string, body map[string]any, stamp int64) (string, []int64, error) {
 	if stamp == 0 {
 		return bodyRaw, nil, nil
 	}
 	rows, err := s.DB().QueryContext(ctx, `SELECT e.id,e.body,e.stamp FROM events e
 		JOIN outbox o ON o.event=e.id AND o.status='pending'
-		WHERE e.kind='order' AND e.id<? AND e.stamp>=? ORDER BY e.id`, event, stamp-15000)
+		WHERE e.kind='order' AND e.target=? AND o.channel=? AND e.id<? AND e.stamp>=? ORDER BY e.id`, target, channel, event, stamp-sameBatchWindowMS)
 	if err != nil {
 		return bodyRaw, nil, err
 	}
@@ -178,9 +178,13 @@ func asString(value any) string {
 	}
 }
 
-func (s *Service) combineCopyTasks(base string, event int64, _ string, channel string) (string, []int64, error) {
-	rows, err := s.DB().QueryContext(context.Background(), `SELECT e.id,e.body FROM events e JOIN outbox o ON o.event=e.id AND o.status='pending'
-		WHERE e.kind='copy' AND e.id<? AND o.channel=? ORDER BY e.id`, event, channel)
+func (s *Service) combineCopyTasks(ctx context.Context, base string, event int64, target, channel string) (string, []int64, error) {
+	orderKey := strings.TrimPrefix(base, "copy|")
+	rows, err := s.DB().QueryContext(ctx, `SELECT e.id FROM events e
+		JOIN outbox o ON o.event=e.id AND o.status='pending'
+		JOIN copy_tasks c ON c.id=json_extract(e.body,'$.copy_task_id')
+		WHERE e.kind='copy' AND e.target=? AND e.id<? AND o.channel=? AND (c.order_key=? OR c.order_key LIKE ?) ORDER BY e.id`,
+		target, event, channel, orderKey, orderKey+":%")
 	if err != nil {
 		return "", nil, err
 	}
@@ -188,32 +192,10 @@ func (s *Service) combineCopyTasks(base string, event int64, _ string, channel s
 	var ids []int64
 	for rows.Next() {
 		var id int64
-		var raw string
-		if err = rows.Scan(&id, &raw); err != nil {
+		if err := rows.Scan(&id); err != nil {
 			return "", nil, err
 		}
-		var previous map[string]any
-		if err = json.Unmarshal([]byte(raw), &previous); err != nil {
-			return "", nil, err
-		}
-		taskID, e := jsonNumber(previous["copy_task_id"])
-		if e != nil {
-			continue
-		}
-		var orderKey string
-		if e = s.DB().QueryRowContext(context.Background(), "SELECT order_key FROM copy_tasks WHERE id=?", taskID).Scan(&orderKey); e != nil {
-			if e == sql.ErrNoRows {
-				continue
-			}
-			return "", nil, e
-		}
-		baseOf := orderKey
-		if i := strings.Index(baseOf, ":"); i >= 0 {
-			baseOf = baseOf[:i]
-		}
-		if "copy|"+baseOf == base {
-			ids = append(ids, id)
-		}
+		ids = append(ids, id)
 	}
 	return "", ids, rows.Err()
 }
