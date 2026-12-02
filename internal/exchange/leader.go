@@ -172,7 +172,7 @@ func (c *LeaderClient) requestWithPriority(ctx context.Context, path string, dat
 	}
 	isFailure := response.StatusCode != http.StatusOK || !payload.Success || code != "000000"
 	if isFailure {
-		c.budget.observe(response.StatusCode, retryAfter, code, message)
+		c.budget.observe(priority, response.StatusCode, retryAfter, code, message)
 	}
 	if response.StatusCode != http.StatusOK || (decodeErr == nil && isFailure && code != "") {
 		return LeaderError{Status: response.StatusCode, Code: code, RetryAfter: retryAfter, Message: message}

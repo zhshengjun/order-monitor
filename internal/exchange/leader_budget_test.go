@@ -90,3 +90,22 @@ func TestLeaderBackfillSpacingDoesNotBlockLivePolling(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestHistoryBackfillLimitCooldown(t *testing.T) {
+	for _, tc := range []struct {
+		priority   leaderRequestPriority
+		retryAfter string
+		want       time.Duration
+	}{
+		{backfillLeaderRequest, "", 10 * time.Second},
+		{backfillLeaderRequest, "45", 45 * time.Second},
+		{liveLeaderRequest, "", time.Minute},
+	} {
+		var budget leaderRequestBudget
+		started := time.Now()
+		budget.observe(tc.priority, http.StatusOK, tc.retryAfter, "11012005", "")
+		if elapsed := budget.cooldown.Sub(started); elapsed < tc.want || elapsed > tc.want+time.Second {
+			t.Errorf("priority=%d Retry-After=%q: cooldown %s, want %s", tc.priority, tc.retryAfter, elapsed, tc.want)
+		}
+	}
+}
