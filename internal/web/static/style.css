@@ -268,4 +268,23 @@ dialog .section-title>button.quiet:hover:not(:disabled){background:#303741;color
 .account-lead-stats dt{color:#aeb7c2;font-size:10px}
 .account-lead-stats dd{margin:2px 0 0;color:var(--ink);font-size:11px;font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 
-th.ratio-help{cursor:help;text-decoration:underline dotted;text-underline-offset:3px}
+button.ratio-help{padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+button.ratio-help:hover,button.ratio-help:focus-visible{color:#f0b90b}
+#ratio-help-bubble{position:fixed;z-index:110;max-width:min(300px,calc(100vw - 16px));padding:7px 10px;border:1px solid #474d57;border-radius:6px;background:#282f38;color:#eaecef;font-size:12px;line-height:1.55;box-shadow:0 4px 14px #0007;pointer-events:none}
+
+.account-tile .account-summary{margin-top:7px;gap:5px}
+.account-funds{padding:5px 8px}
+.account-indicators{padding-block:1px}
+.account-lead-stats{margin-top:6px;padding:4px 8px}
+.account-tile-actions{margin-top:6px;padding-top:3px}
+.account-tile-head .account-config-action{min-height:26px;padding:3px 6px}
+@media(max-width:700px){
+ .account-tile{padding-block:8px}
+ .account-tile .account-symbol{width:32px;height:32px}
+ .account-tile-name small{margin-top:2px;line-height:1.25}
+}
+button.mobile-ratio-value{display:none}
+@media(max-width:700px){
+ .positions-table .desktop-ratio-value{display:none}
+ .positions-table button.mobile-ratio-value{display:inline;white-space:normal;overflow-wrap:anywhere}
+}
