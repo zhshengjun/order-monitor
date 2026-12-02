@@ -211,7 +211,6 @@ func (s *Service) RunTransfers(ctx context.Context, c *exchange.LeaderClient) {
 			}
 			next[t.id] = time.Now().Add(time.Minute)
 			if err = s.pollTransfers(ctx, c, t.id, t.name, t.size); err != nil && ctx.Err() == nil {
-				_, _ = s.DB().ExecContext(ctx, "UPDATE targets SET error=? WHERE id=?", err.Error(), t.id)
 				log.Printf("划转同步失败 target=%s: %v", t.id, err)
 			}
 		}
