@@ -13,7 +13,7 @@ import (
 	"order-monitor/internal/exchange"
 )
 
-func TestHistoryRefreshPausesOnlyItsLeaderUntilCompletion(t *testing.T) {
+func TestHistoryRefreshPausesAllLeaderPollsUntilCompletion(t *testing.T) {
 	ctx := context.Background()
 	service, err := OpenService(ctx, filepath.Join(t.TempDir(), "monitor.db"))
 	if err != nil {
@@ -34,7 +34,7 @@ func TestHistoryRefreshPausesOnlyItsLeaderUntilCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	history := NewHistoryWorker(service, source)
-	finish, err := history.beginPoll(ctx, "123")
+	finish, err := history.beginPoll(ctx, "456")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,20 +46,31 @@ func TestHistoryRefreshPausesOnlyItsLeaderUntilCompletion(t *testing.T) {
 	}
 	finish()
 
-	waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
-	defer cancel()
-	if _, err := history.beginPoll(waitCtx, "123"); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("leader poll should wait during history: %v", err)
+	for _, target := range []string{"123", "456"} {
+		waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		_, err := history.beginPoll(waitCtx, target)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("leader %s poll should wait during history: %v", target, err)
+		}
 	}
-	otherDone, err := history.beginPoll(ctx, "456")
-	if err != nil {
+	if err := history.Refresh(ctx, "456"); err != nil {
 		t.Fatal(err)
 	}
-	otherDone()
 
 	if err := history.page(ctx, "123"); err != nil || requests != 1 || history.Active("123") {
 		t.Fatalf("history should finish on empty page: requests=%d active=%t error=%v", requests, history.Active("123"), err)
 	}
+	waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	_, err = history.beginPoll(waitCtx, "123")
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("polling resumed before all refreshes ended: %v", err)
+	}
+	history.mu.Lock()
+	history.finishRefresh("456")
+	history.mu.Unlock()
+
 	resumedCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	resumed, err := history.beginPoll(resumedCtx, "123")

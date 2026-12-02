@@ -74,7 +74,7 @@ func TestLeaderBackfillSpacingDoesNotBlockLivePolling(t *testing.T) {
 	if err := budget.acquire(ctx, backfillLeaderRequest); err != nil {
 		t.Fatal(err)
 	}
-	if spacing := budget.backfillNext.Sub(budget.next) + leaderRequestSpacing; spacing != 2*time.Second {
+	if spacing := budget.backfillNext.Sub(budget.next) + leaderRequestSpacing; spacing != 5*time.Second {
 		t.Fatalf("unexpected backfill spacing: %s", spacing)
 	}
 	budget.next = time.Time{} // Shared request spacing has elapsed.

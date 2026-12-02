@@ -18,21 +18,22 @@ type HistoryWorker struct {
 	source *exchange.LeaderClient
 	mu     sync.Mutex // Serializes history work and changes to the active set.
 	// gate protects poll admission, independently of history page requests.
-	gate    sync.Mutex
-	active  map[string]chan struct{}
-	polling map[string]bool
+	gate       sync.Mutex
+	active     map[string]bool
+	pollResume chan struct{}
+	polling    map[string]bool
 }
 
 func NewHistoryWorker(store *Service, source *exchange.LeaderClient) *HistoryWorker {
 	return &HistoryWorker{
 		store: store, source: source,
-		active: make(map[string]chan struct{}), polling: make(map[string]bool),
+		active: make(map[string]bool), polling: make(map[string]bool),
 	}
 }
 func (h *HistoryWorker) Active(target string) bool {
 	h.gate.Lock()
 	defer h.gate.Unlock()
-	return h.active[target] != nil
+	return h.active[target]
 }
 func (h *HistoryWorker) Refresh(ctx context.Context, target string) error {
 	h.mu.Lock()
@@ -59,9 +60,10 @@ func (h *HistoryWorker) Refresh(ctx context.Context, target string) error {
 		return err
 	}
 	h.gate.Lock()
-	if h.active[target] == nil {
-		h.active[target] = make(chan struct{})
+	if h.pollResume == nil {
+		h.pollResume = make(chan struct{})
 	}
+	h.active[target] = true
 	h.gate.Unlock()
 	return nil
 }
@@ -70,7 +72,7 @@ func (h *HistoryWorker) Refresh(ctx context.Context, target string) error {
 func (h *HistoryWorker) beginPoll(ctx context.Context, target string) (func(), error) {
 	for ctx.Err() == nil {
 		h.gate.Lock()
-		resumed := h.active[target]
+		resumed := h.pollResume
 		if resumed == nil {
 			h.polling[target] = true
 			h.gate.Unlock()
@@ -95,15 +97,16 @@ func (h *HistoryWorker) beginPoll(ctx context.Context, target string) (func(), e
 func (h *HistoryWorker) finishRefresh(target string) {
 	h.gate.Lock()
 	defer h.gate.Unlock()
-	if resumed := h.active[target]; resumed != nil {
-		close(resumed)
-		delete(h.active, target)
+	delete(h.active, target)
+	if len(h.active) == 0 && h.pollResume != nil {
+		close(h.pollResume)
+		h.pollResume = nil
 	}
 }
 
 func (h *HistoryWorker) page(ctx context.Context, target string) error {
 	h.gate.Lock()
-	polling := h.polling[target]
+	polling := len(h.polling) > 0
 	h.gate.Unlock()
 	if polling {
 		return nil
@@ -188,7 +191,7 @@ func (h *HistoryWorker) savePage(ctx context.Context, target string, page int, p
 		}
 	}
 	next := page + 1
-	delay := 2.0
+	delay := exchange.BackfillRequestSpacing.Seconds()
 	if complete {
 		next = 1
 		delay = 3600
