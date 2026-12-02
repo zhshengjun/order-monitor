@@ -115,8 +115,8 @@ func notificationText(name, kind string, stamp int64, body map[string]any) (stri
 		return fmt.Sprint(v)
 	}
 	text := value("message")
-	if kind == "alert" {
-		text = fmt.Sprintf("【%s】\n%s", value("title"), value("message"))
+	if alertTitle := strings.TrimSpace(value("title")); kind == "alert" && alertTitle != "" {
+		text = fmt.Sprintf("【%s】\n%s", alertTitle, text)
 	}
 	if kind == "transfer" {
 		text = fmt.Sprintf("%s\n%s %s\n%s → %s", value("transType"), value("amount"), value("coin"), value("from"), value("to"))
