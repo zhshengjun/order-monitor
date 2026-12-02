@@ -226,7 +226,7 @@ dialog .section-title>button.quiet:hover:not(:disabled){background:#303741;color
 .account-tile .account-symbol span.avatar{display:none}
 .account-tile-title{display:flex;align-items:center;gap:6px;min-width:0}
 .account-tile-title .account-name{min-width:0}
-.account-lead-label{flex:none;padding:1px 5px;border:1px solid #625225;border-radius:4px;background:#39311c;color:#e5bc42;font-size:9px;line-height:1.35;white-space:nowrap}
+button.account-lead-label{flex:none;cursor:pointer;padding:1px 5px;border:1px solid #625225;border-radius:4px;background:#39311c;color:#e5bc42;font-size:9px;line-height:1.35;white-space:nowrap}
 #account-form label[for="account-lead-portfolio"]{margin-bottom:7px}
 .account-lead-field{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .account-lead-field input{flex:1 1 11rem;min-width:0}
@@ -262,20 +262,15 @@ dialog .section-title>button.quiet:hover:not(:disabled){background:#303741;color
  .leader-content{padding:0 11px 9px}
 }
 
-.account-lead-info:empty{display:none}
-.account-lead-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:9px 0 0;padding:7px 8px;background:#1e2329;border:1px solid #39414b;border-radius:6px}
-.account-lead-stats div{min-width:0}
-.account-lead-stats dt{color:#aeb7c2;font-size:10px}
-.account-lead-stats dd{margin:2px 0 0;color:var(--ink);font-size:11px;font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 
 button.ratio-help{padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
 button.ratio-help:hover,button.ratio-help:focus-visible{color:#f0b90b}
-#ratio-help-bubble{position:fixed;z-index:110;max-width:min(300px,calc(100vw - 16px));padding:7px 10px;border:1px solid #474d57;border-radius:6px;background:#282f38;color:#eaecef;font-size:12px;line-height:1.55;box-shadow:0 4px 14px #0007;pointer-events:none}
+button.account-lead-label:hover,button.account-lead-label:focus-visible{border-color:#e5bc42}
+#ratio-help-bubble{position:fixed;white-space:pre-line;z-index:110;max-width:min(300px,calc(100vw - 16px));padding:7px 10px;border:1px solid #474d57;border-radius:6px;background:#282f38;color:#eaecef;font-size:12px;line-height:1.55;box-shadow:0 4px 14px #0007;pointer-events:none}
 
 .account-tile .account-summary{margin-top:7px;gap:5px}
 .account-funds{padding:5px 8px}
 .account-indicators{padding-block:1px}
-.account-lead-stats{margin-top:6px;padding:4px 8px}
 .account-tile-actions{margin-top:6px;padding-top:3px}
 .account-tile-head .account-config-action{min-height:26px;padding:3px 6px}
 @media(max-width:700px){
