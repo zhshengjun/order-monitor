@@ -176,16 +176,16 @@ func (s *Service) enabledTargets(ctx context.Context) ([]scheduledTarget, error)
 // Refresh profiles separately so a slow detail request cannot delay order discovery.
 func (s *Service) runLeaderDetails(ctx context.Context, source *exchange.LeaderClient) {
 	for ctx.Err() == nil {
-		targets, err := s.enabledTargets(ctx)
+		portfolios, err := s.leaderDetailPortfolios(ctx)
 		if err != nil && ctx.Err() == nil {
 			log.Printf("读取带单员详情刷新对象失败：%v", err)
 		}
-		for _, target := range targets {
+		for _, portfolio := range portfolios {
 			if ctx.Err() != nil {
 				return
 			}
-			if err := s.refreshLeaderDetail(ctx, source, target.id); err != nil && ctx.Err() == nil {
-				log.Printf("带单员 %s 详情刷新失败：%v", target.id, err)
+			if err := s.refreshLeaderDetail(ctx, source, portfolio); err != nil && ctx.Err() == nil {
+				log.Printf("带单员 %s 详情刷新失败：%v", portfolio, err)
 			}
 		}
 		select {
@@ -194,6 +194,24 @@ func (s *Service) runLeaderDetails(ctx context.Context, source *exchange.LeaderC
 		case <-time.After(time.Minute):
 		}
 	}
+}
+
+func (s *Service) leaderDetailPortfolios(ctx context.Context) ([]string, error) {
+	rows, err := s.DB().QueryContext(ctx, `SELECT id FROM targets WHERE enabled=1
+		UNION SELECT portfolio_id FROM account_lead_profiles`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var portfolios []string
+	for rows.Next() {
+		var portfolio string
+		if err := rows.Scan(&portfolio); err != nil {
+			return nil, err
+		}
+		portfolios = append(portfolios, portfolio)
+	}
+	return portfolios, rows.Err()
 }
 
 func (s *Service) refreshLeaderDetail(ctx context.Context, source interface {
@@ -207,5 +225,12 @@ func (s *Service) refreshLeaderDetail(ctx context.Context, source interface {
 	if err != nil {
 		return err
 	}
-	return s.SaveLeaderDetail(ctx, portfolio, detail.Name, detail.MarginBalance.String(), raw)
+	if err := s.SaveLeaderDetail(ctx, portfolio, detail.Name, detail.MarginBalance.String(), raw); err != nil {
+		return err
+	}
+	_, err = s.DB().ExecContext(ctx, `UPDATE account_lead_profiles SET
+		current_copy_count=COALESCE(?,current_copy_count),max_copy_count=COALESCE(?,max_copy_count),
+		copy_aum=COALESCE(NULLIF(?,''),copy_aum) WHERE portfolio_id=?`,
+		detail.CurrentCopyCount, detail.MaxCopyCount, detail.CopyAUM.String(), portfolio)
+	return err
 }

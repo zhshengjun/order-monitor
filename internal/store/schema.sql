@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS futures_accounts (
   api_key TEXT NOT NULL, api_secret TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS account_lead_profiles (
   account_id INTEGER PRIMARY KEY REFERENCES futures_accounts(id) ON DELETE CASCADE,
-  portfolio_id TEXT NOT NULL, avatar_url TEXT NOT NULL DEFAULT '');
+  portfolio_id TEXT NOT NULL, avatar_url TEXT NOT NULL DEFAULT '',
+  current_copy_count INTEGER, max_copy_count INTEGER, copy_aum TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS display_order (
   kind TEXT NOT NULL, item_id TEXT NOT NULL, position INTEGER NOT NULL,
   PRIMARY KEY(kind, item_id));

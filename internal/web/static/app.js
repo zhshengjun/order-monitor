@@ -66,6 +66,13 @@ function image(url){try{const u=new URL(url);if(u.protocol==='https:')return `<i
 function leaderImage(t){const avatar=image(t.detail.avatarUrl);return avatar.startsWith('<span')?`<span class="avatar leader-avatar-fallback">${esc(Array.from(t.name||'?')[0])}</span>`:avatar}
 function confirmLeaderDelete(name){const dialog=$('#confirm-leader-delete');$('#confirm-leader-delete-description').textContent='删除 '+name+' 后，相关记录和配置将被删除，此操作无法撤销。';dialog.returnValue='';return new Promise(resolve=>{dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'),{once:true});dialog.showModal()})}
 function fillSettings(s){const form=$('#settings-form');for(const key of Object.keys(s)){const el=form.elements.namedItem(key);if(!el)continue;if(el.type==='checkbox')el.checked=s[key];else el.value=s[key]}$('#tg-configured').textContent=s.telegram_token_configured?'（已配置）':'（未配置）';$('#bark-configured').textContent=s.bark_key_configured?'（已配置）':'（未配置）';settingsLoaded=true}
+function accountLeadStats(account){
+ if(!account.lead_portfolio_id)return '';
+ const count=account.lead_copy_count==null?'—':esc(account.lead_copy_count);
+ const limit=account.lead_copy_count!=null&&account.lead_copy_limit!=null?' / '+esc(account.lead_copy_limit):'';
+ const aum=account.lead_copy_aum?formatMoney(account.lead_copy_aum)+' USDT':'—';
+ return `<dl class="account-lead-stats"><div><dt>Binance 跟单人数</dt><dd>${count}${limit}</dd></div><div><dt>跟单总额</dt><dd>${aum}</dd></div></dl>`;
+}
 function renderAccountCards(markup){
  const list=$('#account-list'), template=document.createElement('template');
  template.innerHTML=markup;
@@ -80,7 +87,7 @@ function renderAccountCards(markup){
   if(card!==next){
    card.className=next.className;
    card.setAttribute('aria-label',next.getAttribute('aria-label'));
-   for(const selector of ['.account-tile-name','.account-summary']){
+   for(const selector of ['.account-tile-name','.account-summary','.account-lead-info']){
     const current=card.querySelector(selector), updated=next.querySelector(selector);
     if(current.innerHTML!==updated.innerHTML)current.innerHTML=updated.innerHTML;
    }
@@ -108,7 +115,7 @@ renderAccountCards(state.futures_accounts.length?state.futures_accounts.map(a=>{
   <div><dt>浮盈亏</dt><dd class="${pnlClass}">${pnlText}</dd></div>
   <div><dt>保证金比率</dt><dd class="${ratioClass}" title="维持保证金 ÷ 保证金余额">${ratioText}</dd></div>
   <div><dt>持仓</dt><dd>${d.count} 个</dd></div>
-</dl>`})()}</div><div class="account-tile-actions"><button class="row-action" data-account-records="${a.id}">跟单记录</button></div></article>`}).join(''):'<div class="empty">暂无合约账户，点击添加</div>');
+</dl>`})()}</div><div class="account-lead-info">${accountLeadStats(a)}</div><div class="account-tile-actions"><button class="row-action" data-account-records="${a.id}">跟单记录</button></div></article>`}).join(''):'<div class="empty">暂无合约账户，点击添加</div>');
 
 renderSelectedAccount();if(workspaceTab==='leaders')loadSelectedLeader();else loadInlineCopyRecords();if($('#records-dialog').open&&recordScope)await loadEvents();scheduleSnapshots();}catch(e){toast(e.message)}finally{refreshing=false}}
 async function loadEvents(){if(!recordScope)return;const request=++recordsRequest;const scope={...recordScope},currentPage=page;const params=scope.type==='target'?new URLSearchParams({page:currentPage,target:scope.id,kind:$('#filter-kind').value||'leader',limit:10}):new URLSearchParams({page:currentPage,account_id:scope.id});const data=await api((scope.type==='target'?'/api/events?':'/api/copy-tasks?')+params);if(request!==recordsRequest||!recordScope||recordScope.type!==scope.type||recordScope.id!==scope.id||currentPage!==page)return;total=data.total;const perPage=scope.type==='target'?10:50;$('#events').innerHTML=data.list.length?data.list.map(scope.type==='target'?eventRow:copyTaskRow).join(''):'<tr><td colspan="8"><div class="empty">暂无记录</div></td></tr>';if(scope.type==='account')loadCopyPnl(data.list,scope.id,request);$('#page-info').textContent=`${scope.type==='target'?({'leader':'交易及划转记录','order':'交易记录','transfer':'划转记录'}[params.get('kind')]||'记录'):'跟单记录'}共 ${total} 条 · 第 ${page} / ${Math.max(1,Math.ceil(total/perPage))} 页`;$('#prev').disabled=page<=1;$('#next').disabled=page*perPage>=total}

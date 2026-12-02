@@ -9,7 +9,7 @@ import (
 
 var dashboardQueries = map[string]string{
 	"targets":                  `SELECT t.* FROM targets t LEFT JOIN display_order d ON d.kind='targets' AND d.item_id=t.id ORDER BY d.position IS NULL,d.position,t.name,t.id`,
-	"futures_accounts":         `SELECT a.id,a.name,COALESCE(p.portfolio_id,'') AS lead_portfolio_id,COALESCE(p.avatar_url,'') AS lead_avatar_url FROM futures_accounts a LEFT JOIN account_lead_profiles p ON p.account_id=a.id LEFT JOIN display_order d ON d.kind='accounts' AND d.item_id=CAST(a.id AS TEXT) ORDER BY d.position IS NULL,d.position,a.id`,
+	"futures_accounts":         `SELECT a.id,a.name,COALESCE(p.portfolio_id,'') AS lead_portfolio_id,COALESCE(p.avatar_url,'') AS lead_avatar_url,p.current_copy_count AS lead_copy_count,p.max_copy_count AS lead_copy_limit,p.copy_aum AS lead_copy_aum FROM futures_accounts a LEFT JOIN account_lead_profiles p ON p.account_id=a.id LEFT JOIN display_order d ON d.kind='accounts' AND d.item_id=CAST(a.id AS TEXT) ORDER BY d.position IS NULL,d.position,a.id`,
 	"copy_bindings":            `SELECT b.account_id,b.target_id,COALESCE(m.multiplier,'1') AS multiplier FROM copy_bindings b LEFT JOIN copy_multiplier_settings_v2 m ON m.account_id=b.account_id AND m.target_id=b.target_id`,
 	"virtual_sessions":         `SELECT account_id,target_id,active,started_at FROM virtual_sessions`,
 	"virtual_positions":        `SELECT account_id,target_id,symbol,position_side,quantity FROM virtual_positions WHERE quantity != '0'`,

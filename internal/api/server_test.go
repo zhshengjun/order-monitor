@@ -142,7 +142,7 @@ func TestAccountLeadProfileSelectionAndClear(t *testing.T) {
 		if !strings.HasSuffix(r.URL.Path, "/lead-portfolio/detail") || r.URL.Query().Get("portfolioId") != portfolio {
 			t.Errorf("unexpected detail request: %s", r.URL)
 		}
-		fmt.Fprintf(w, `{"success":true,"code":"000000","data":{"leadPortfolioId":%q,"marginBalance":"50","avatarUrl":%q}}`, portfolio, avatar)
+		fmt.Fprintf(w, `{"success":true,"code":"000000","data":{"leadPortfolioId":%q,"marginBalance":"50","avatarUrl":%q,"currentCopyCount":0,"maxCopyCount":200,"copyAum":"1234.5600"}}`, portfolio, avatar)
 	}))
 	defer upstream.Close()
 	leader, err := exchange.NewLeaderClient(upstream.Client(), upstream.URL)
@@ -172,15 +172,26 @@ func TestAccountLeadProfileSelectionAndClear(t *testing.T) {
 		out := request(http.MethodGet, "/api/state", "", cookie)
 		var data struct {
 			Accounts []struct {
-				Portfolio string `json:"lead_portfolio_id"`
-				Avatar    string `json:"lead_avatar_url"`
+				Portfolio string  `json:"lead_portfolio_id"`
+				Avatar    string  `json:"lead_avatar_url"`
+				Count     *int64  `json:"lead_copy_count"`
+				Limit     *int64  `json:"lead_copy_limit"`
+				CopyAUM   *string `json:"lead_copy_aum"`
 			} `json:"futures_accounts"`
 		}
 		if err := json.Unmarshal(out.Body.Bytes(), &data); err != nil || len(data.Accounts) != 1 {
 			t.Fatalf("dashboard: %d %v", out.Code, err)
 		}
-		if actual := data.Accounts[0]; actual.Portfolio != wantID || actual.Avatar != wantAvatar {
+		actual := data.Accounts[0]
+		if actual.Portfolio != wantID || actual.Avatar != wantAvatar {
 			t.Fatalf("profile = %+v, want %q %q", actual, wantID, wantAvatar)
+		}
+		if wantID != "" {
+			if actual.Count == nil || *actual.Count != 0 || actual.Limit == nil || *actual.Limit != 200 || actual.CopyAUM == nil || *actual.CopyAUM != "1234.5600" {
+				t.Fatalf("unexpected Binance copy stats: %+v", actual)
+			}
+		} else if actual.Count != nil || actual.Limit != nil || actual.CopyAUM != nil {
+			t.Fatalf("unexpected stats without lead profile: %+v", actual)
 		}
 	}
 	assertProfile("", "")

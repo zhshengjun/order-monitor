@@ -66,10 +66,13 @@ type LeaderPage struct {
 }
 
 type LeaderDetail struct {
-	ID            string      `json:"leadPortfolioId"`
-	Name          string      `json:"nickname"`
-	AvatarURL     string      `json:"avatarUrl,omitempty"`
-	MarginBalance json.Number `json:"marginBalance"`
+	ID               string      `json:"leadPortfolioId"`
+	Name             string      `json:"nickname"`
+	AvatarURL        string      `json:"avatarUrl,omitempty"`
+	MarginBalance    json.Number `json:"marginBalance"`
+	CurrentCopyCount *int64      `json:"currentCopyCount,omitempty"`
+	MaxCopyCount     *int64      `json:"maxCopyCount,omitempty"`
+	CopyAUM          json.Number `json:"copyAum,omitempty"`
 }
 
 type LeaderError struct {

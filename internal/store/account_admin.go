@@ -11,12 +11,12 @@ import (
 )
 
 type AccountInput struct {
-	ID              *int64  `json:"account_id"`
-	Name            string  `json:"name"`
-	Key             string  `json:"api_key"`
-	Secret          string  `json:"api_secret"`
-	LeadPortfolioID *string `json:"lead_portfolio_id"`
-	LeadAvatarURL   string  `json:"-"`
+	ID              *int64       `json:"account_id"`
+	Name            string       `json:"name"`
+	Key             string       `json:"api_key"`
+	Secret          string       `json:"api_secret"`
+	LeadPortfolioID *string      `json:"lead_portfolio_id"`
+	LeadProfile     LeaderDetail `json:"-"`
 }
 
 func (s *SQLiteStore) SaveAccount(ctx context.Context, in AccountInput) error {
@@ -94,9 +94,10 @@ func (s *SQLiteStore) saveAccount(ctx context.Context, in AccountInput, previous
 		case !ValidLeadPortfolioID(portfolio):
 			return InputError("带单组合 ID 必须为 1～30 位数字")
 		default:
-			_, err = tx.ExecContext(ctx, `INSERT INTO account_lead_profiles(account_id,portfolio_id,avatar_url) VALUES(?,?,?)
-				ON CONFLICT(account_id) DO UPDATE SET portfolio_id=excluded.portfolio_id,avatar_url=excluded.avatar_url`,
-				accountID, portfolio, in.LeadAvatarURL)
+			_, err = tx.ExecContext(ctx, `INSERT INTO account_lead_profiles(account_id,portfolio_id,avatar_url,current_copy_count,max_copy_count,copy_aum) VALUES(?,?,?,?,?,?)
+				ON CONFLICT(account_id) DO UPDATE SET portfolio_id=excluded.portfolio_id,avatar_url=excluded.avatar_url,
+				current_copy_count=excluded.current_copy_count,max_copy_count=excluded.max_copy_count,copy_aum=excluded.copy_aum`,
+				accountID, portfolio, in.LeadProfile.AvatarURL, in.LeadProfile.CurrentCopyCount, in.LeadProfile.MaxCopyCount, in.LeadProfile.CopyAUM.String())
 		}
 	}
 	return finishAccountSave(tx, err)

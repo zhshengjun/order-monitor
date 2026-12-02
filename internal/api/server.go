@@ -436,7 +436,7 @@ func Handler(core *store.SQLiteStore, service *monitor.Service, leader *exchange
 									fail(w, 502, "查询带单组合失败："+err.Error())
 									return
 								}
-								account.LeadAvatarURL = detail.AvatarURL
+								account.LeadProfile = detail
 							}
 						}
 						operationErr = service.SaveAccountChecked(r.Context(), &http.Client{Timeout: exchange.FuturesRequestTimeout}, account)
