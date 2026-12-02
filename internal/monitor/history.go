@@ -136,7 +136,7 @@ func (h *HistoryWorker) savePage(ctx context.Context, target string, page int, p
 		}
 	}
 	next := page + 1
-	delay := 5.0
+	delay := 2.0
 	if complete {
 		next = 1
 		delay = 3600
