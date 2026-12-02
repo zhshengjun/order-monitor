@@ -34,7 +34,11 @@ func TestHistoryRefreshPausesAllLeaderPollsUntilCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	history := NewHistoryWorker(service, source)
-	finish, err := history.beginPoll(ctx, "456")
+	finish, err := history.beginPoll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishTransfer, err := history.beginPoll(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,13 +49,17 @@ func TestHistoryRefreshPausesAllLeaderPollsUntilCompletion(t *testing.T) {
 		t.Fatalf("history must wait for current poll: requests=%d error=%v", requests, err)
 	}
 	finish()
+	if err := history.page(ctx, "123"); err != nil || requests != 0 {
+		t.Fatalf("history must wait for the remaining poll: requests=%d error=%v", requests, err)
+	}
+	finishTransfer()
 
-	for _, target := range []string{"123", "456"} {
+	for _, worker := range []string{"orders", "transfers"} {
 		waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
-		_, err := history.beginPoll(waitCtx, target)
+		_, err := history.beginPoll(waitCtx)
 		cancel()
 		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("leader %s poll should wait during history: %v", target, err)
+			t.Fatalf("%s poll should wait during history: %v", worker, err)
 		}
 	}
 	if err := history.Refresh(ctx, "456"); err != nil {
@@ -62,7 +70,7 @@ func TestHistoryRefreshPausesAllLeaderPollsUntilCompletion(t *testing.T) {
 		t.Fatalf("history should finish on empty page: requests=%d active=%t error=%v", requests, history.Active("123"), err)
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
-	_, err = history.beginPoll(waitCtx, "123")
+	_, err = history.beginPoll(waitCtx)
 	cancel()
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("polling resumed before all refreshes ended: %v", err)
@@ -73,7 +81,7 @@ func TestHistoryRefreshPausesAllLeaderPollsUntilCompletion(t *testing.T) {
 
 	resumedCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	resumed, err := history.beginPoll(resumedCtx, "123")
+	resumed, err := history.beginPoll(resumedCtx)
 	if err != nil {
 		t.Fatalf("leader poll did not resume: %v", err)
 	}

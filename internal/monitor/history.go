@@ -21,13 +21,13 @@ type HistoryWorker struct {
 	gate       sync.Mutex
 	active     map[string]bool
 	pollResume chan struct{}
-	polling    map[string]bool
+	polling    int
 }
 
 func NewHistoryWorker(store *Service, source *exchange.LeaderClient) *HistoryWorker {
 	return &HistoryWorker{
 		store: store, source: source,
-		active: make(map[string]bool), polling: make(map[string]bool),
+		active: make(map[string]bool),
 	}
 }
 func (h *HistoryWorker) Active(target string) bool {
@@ -69,17 +69,17 @@ func (h *HistoryWorker) Refresh(ctx context.Context, target string) error {
 }
 
 // beginPoll waits for history to finish, then reserves a whole polling round.
-func (h *HistoryWorker) beginPoll(ctx context.Context, target string) (func(), error) {
+func (h *HistoryWorker) beginPoll(ctx context.Context) (func(), error) {
 	for ctx.Err() == nil {
 		h.gate.Lock()
 		resumed := h.pollResume
 		if resumed == nil {
-			h.polling[target] = true
+			h.polling++
 			h.gate.Unlock()
 			return func() {
 				h.gate.Lock()
 				defer h.gate.Unlock()
-				delete(h.polling, target)
+				h.polling--
 			}, nil
 		}
 		h.gate.Unlock()
@@ -106,7 +106,7 @@ func (h *HistoryWorker) finishRefresh(target string) {
 
 func (h *HistoryWorker) page(ctx context.Context, target string) error {
 	h.gate.Lock()
-	polling := len(h.polling) > 0
+	polling := h.polling > 0
 	h.gate.Unlock()
 	if polling {
 		return nil

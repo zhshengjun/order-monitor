@@ -131,7 +131,7 @@ func (s *Service) startLeaderWorkers(ctx context.Context, source *exchange.Leade
 			poller := LeaderPoller{Source: source, Store: s, Comparator: comparator, Now: time.Now}
 			var delay time.Duration
 			_ = Poll(workerCtx, func(ctx context.Context) error {
-				finish, err := history.beginPoll(ctx, target.id)
+				finish, err := history.beginPoll(ctx)
 				if err != nil {
 					delay = 0
 					return err

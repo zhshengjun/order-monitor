@@ -100,7 +100,7 @@ func Run(resetToken bool) error {
 	go func() { defer close(marginDone); service.RunMarginMonitor(ctx, backgroundClient) }()
 	defer func() { cancel(); <-marginDone }()
 	transferDone := make(chan struct{})
-	go func() { defer close(transferDone); service.RunTransfers(ctx, leader) }()
+	go func() { defer close(transferDone); service.RunTransfers(ctx, leader, history) }()
 	defer func() { cancel(); <-transferDone }()
 	historyDone := make(chan struct{})
 	go func() { defer close(historyDone); history.Run(ctx) }()

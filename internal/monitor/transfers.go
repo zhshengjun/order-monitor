@@ -180,7 +180,7 @@ func (s *Service) pollTransfers(ctx context.Context, c *exchange.LeaderClient, t
 func queueEvent(ctx context.Context, tx *sql.Tx, event int64) error {
 	return store.QueueEventSeverity(ctx, tx, event, store.SeverityInfo)
 }
-func (s *Service) RunTransfers(ctx context.Context, c *exchange.LeaderClient) {
+func (s *Service) RunTransfers(ctx context.Context, c *exchange.LeaderClient, history *HistoryWorker) {
 	next := map[string]time.Time{}
 	for ctx.Err() == nil {
 		rows, err := s.DB().QueryContext(ctx, "SELECT t.id,t.name,COALESCE(json_extract(s.value,'$.page_size'),20) FROM targets t LEFT JOIN settings s ON s.id=1 WHERE t.enabled=1")
@@ -209,8 +209,14 @@ func (s *Service) RunTransfers(ctx context.Context, c *exchange.LeaderClient) {
 			if time.Now().Before(next[t.id]) {
 				continue
 			}
+			finish, err := history.beginPoll(ctx)
+			if err != nil {
+				return
+			}
 			next[t.id] = time.Now().Add(time.Minute)
-			if err = s.pollTransfers(ctx, c, t.id, t.name, t.size); err != nil && ctx.Err() == nil {
+			err = s.pollTransfers(ctx, c, t.id, t.name, t.size)
+			finish()
+			if err != nil && ctx.Err() == nil {
 				log.Printf("划转同步失败 target=%s: %v", t.id, err)
 			}
 		}
