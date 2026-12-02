@@ -89,7 +89,7 @@ func (b *leaderRequestBudget) observe(status int, retryAfter, code, message stri
 	switch {
 	case status == http.StatusTeapot:
 		until = now.Add(2 * time.Minute)
-	case status == http.StatusTooManyRequests, code == "-1003",
+	case status == http.StatusTooManyRequests, code == "-1003", code == "11012005",
 		strings.Contains(message, "too many requests"),
 		strings.Contains(message, "rate limit exceeded"),
 		strings.Contains(message, "请求过于频繁"),

@@ -21,6 +21,7 @@ func TestLeaderBusinessErrorControlsSharedCooldown(t *testing.T) {
 		name, body, code string
 		cooldown         bool
 	}{
+		{"history limit without message", `{"code":"11012005"}`, "11012005", true},
 		{"numeric limit", `{"code":-1003,"msg":"Too many requests"}`, "-1003", true},
 		{"web business code", `{"code":"120125","message":"请求过于频繁"}`, "120125", true},
 		{"invalid listen key", `{"code":-1125,"msg":"Invalid listen key"}`, "-1125", false},
@@ -37,7 +38,7 @@ func TestLeaderBusinessErrorControlsSharedCooldown(t *testing.T) {
 			ctx := context.Background()
 			_, err = client.History(ctx, "live", 1, 20)
 			var apiErr LeaderError
-			if !errors.As(err, &apiErr) || apiErr.Code != tc.code || apiErr.Message == "" {
+			if !errors.As(err, &apiErr) || apiErr.Code != tc.code || (tc.code != "11012005" && apiErr.Message == "") {
 				t.Fatalf("unexpected API error: %v", err)
 			}
 			left := time.Until(client.budget.cooldown)

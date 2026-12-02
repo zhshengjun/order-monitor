@@ -106,7 +106,7 @@ func Run(resetToken bool) error {
 	go func() { defer close(historyDone); history.Run(ctx) }()
 	defer func() { cancel(); <-historyDone }()
 	leaderDone := make(chan struct{})
-	go func() { defer close(leaderDone); service.RunLeaderMonitor(ctx, leader) }()
+	go func() { defer close(leaderDone); service.RunLeaderMonitor(ctx, leader, history) }()
 	defer func() { cancel(); <-leaderDone }()
 	recoveryDone := make(chan struct{})
 	go func() {

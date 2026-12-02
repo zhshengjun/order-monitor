@@ -16,17 +16,23 @@ import (
 type HistoryWorker struct {
 	store  *Service
 	source *exchange.LeaderClient
-	mu     sync.Mutex
-	active map[string]bool
+	mu     sync.Mutex // Serializes history work and changes to the active set.
+	// gate protects poll admission, independently of history page requests.
+	gate    sync.Mutex
+	active  map[string]chan struct{}
+	polling map[string]bool
 }
 
 func NewHistoryWorker(store *Service, source *exchange.LeaderClient) *HistoryWorker {
-	return &HistoryWorker{store: store, source: source, active: map[string]bool{}}
+	return &HistoryWorker{
+		store: store, source: source,
+		active: make(map[string]chan struct{}), polling: make(map[string]bool),
+	}
 }
 func (h *HistoryWorker) Active(target string) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.active[target]
+	h.gate.Lock()
+	defer h.gate.Unlock()
+	return h.active[target] != nil
 }
 func (h *HistoryWorker) Refresh(ctx context.Context, target string) error {
 	h.mu.Lock()
@@ -52,11 +58,56 @@ func (h *HistoryWorker) Refresh(ctx context.Context, target string) error {
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	h.active[target] = true
+	h.gate.Lock()
+	if h.active[target] == nil {
+		h.active[target] = make(chan struct{})
+	}
+	h.gate.Unlock()
 	return nil
 }
 
+// beginPoll waits for history to finish, then reserves a whole polling round.
+func (h *HistoryWorker) beginPoll(ctx context.Context, target string) (func(), error) {
+	for ctx.Err() == nil {
+		h.gate.Lock()
+		resumed := h.active[target]
+		if resumed == nil {
+			h.polling[target] = true
+			h.gate.Unlock()
+			return func() {
+				h.gate.Lock()
+				defer h.gate.Unlock()
+				delete(h.polling, target)
+			}, nil
+		}
+		h.gate.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-resumed:
+		}
+	}
+	return nil, ctx.Err()
+}
+
+// finishRefresh releases the poll gate after completion, cancellation or deletion.
+// The caller holds h.mu.
+func (h *HistoryWorker) finishRefresh(target string) {
+	h.gate.Lock()
+	defer h.gate.Unlock()
+	if resumed := h.active[target]; resumed != nil {
+		close(resumed)
+		delete(h.active, target)
+	}
+}
+
 func (h *HistoryWorker) page(ctx context.Context, target string) error {
+	h.gate.Lock()
+	polling := h.polling[target]
+	h.gate.Unlock()
+	if polling {
+		return nil
+	}
 	var page, failures int
 	var next float64
 	var prior string
@@ -81,7 +132,7 @@ func (h *HistoryWorker) page(ctx context.Context, target string) error {
 		return errors.Join(err, saveErr)
 	}
 	if len(batch.Fills) == 0 {
-		delete(h.active, target)
+		h.finishRefresh(target)
 	}
 	return nil
 }
@@ -157,7 +208,7 @@ func (h *HistoryWorker) Run(ctx context.Context) {
 			if err != nil {
 				fmt.Printf("history: %v\n", err)
 			} else if !enabled {
-				delete(h.active, target)
+				h.finishRefresh(target)
 			} else if err = h.page(ctx, target); err != nil {
 				fmt.Printf("history: %v\n", err)
 			}

@@ -50,7 +50,7 @@ type leaderWorker struct {
 // RunLeaderMonitor dispatches queued fills and starts one polling loop per
 // enabled leader. Each leader polls on its own schedule and keeps its own
 // history pacing, so a slow leader cannot delay the others.
-func (s *Service) RunLeaderMonitor(ctx context.Context, source *exchange.LeaderClient) {
+func (s *Service) RunLeaderMonitor(ctx context.Context, source *exchange.LeaderClient, history *HistoryWorker) {
 	comparator, err := NewComparator(s, 4096)
 	if err != nil {
 		log.Print(err)
@@ -91,7 +91,7 @@ func (s *Service) RunLeaderMonitor(ctx context.Context, source *exchange.LeaderC
 		workers.Wait()
 	}()
 	for ctx.Err() == nil {
-		s.startLeaderWorkers(ctx, source, comparator, running, &workers)
+		s.startLeaderWorkers(ctx, source, history, comparator, running, &workers)
 		select {
 		case <-ctx.Done():
 			return
@@ -102,7 +102,7 @@ func (s *Service) RunLeaderMonitor(ctx context.Context, source *exchange.LeaderC
 
 // startLeaderWorkers launches one goroutine per enabled leader that is not
 // already running.
-func (s *Service) startLeaderWorkers(ctx context.Context, source *exchange.LeaderClient, comparator *Comparator, running map[string]leaderWorker, workers *sync.WaitGroup) {
+func (s *Service) startLeaderWorkers(ctx context.Context, source *exchange.LeaderClient, history *HistoryWorker, comparator *Comparator, running map[string]leaderWorker, workers *sync.WaitGroup) {
 	targets, err := s.enabledTargets(ctx)
 	if err != nil {
 		log.Printf("读取带单员失败：%v", err)
@@ -131,7 +131,12 @@ func (s *Service) startLeaderWorkers(ctx context.Context, source *exchange.Leade
 			poller := LeaderPoller{Source: source, Store: s, Comparator: comparator, Now: time.Now}
 			var delay time.Duration
 			_ = Poll(workerCtx, func(ctx context.Context) error {
-				var err error
+				finish, err := history.beginPoll(ctx, target.id)
+				if err != nil {
+					delay = 0
+					return err
+				}
+				defer finish()
 				delay, err = s.pollTarget(ctx, poller, &target)
 				if err != nil && ctx.Err() == nil {
 					log.Printf("带单员 %s 轮询失败，%s 后重试：%v", target.id, delay, err)

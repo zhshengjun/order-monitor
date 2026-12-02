@@ -169,7 +169,7 @@ func (h *HistoryWorker) Delete(ctx context.Context, isTarget bool, item any, con
 		return err
 	}
 	if isTarget {
-		delete(h.active, item.(string))
+		h.finishRefresh(item.(string))
 	}
 	return nil
 }
