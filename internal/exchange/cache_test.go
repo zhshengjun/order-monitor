@@ -54,7 +54,7 @@ func TestSnapshotCachesMetadataButNotBalances(t *testing.T) {
 	client, closeServer := newTestClient(t, &calls)
 	defer closeServer()
 	ctx := context.Background()
-	first, err := client.Snapshot(ctx, "BTCUSDT", true)
+	first, err := client.Snapshot(ctx, "BTCUSDT", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestSnapshotCachesMetadataButNotBalances(t *testing.T) {
 	if firstCalls < 6 {
 		t.Fatalf("expected all endpoints on first snapshot, got %d", firstCalls)
 	}
-	if _, err = client.Snapshot(ctx, "BTCUSDT", true); err != nil {
+	if _, err = client.Snapshot(ctx, "BTCUSDT", true, false); err != nil {
 		t.Fatal(err)
 	}
 	secondCalls := atomic.LoadInt32(&calls) - firstCalls

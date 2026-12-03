@@ -142,7 +142,7 @@ func (h *HistoryWorker) Delete(ctx context.Context, isTarget bool, item any, con
 			return err
 		}
 	} else {
-		for _, query := range []string{"DELETE FROM account_lead_profiles WHERE account_id=?", "DELETE FROM margin_alert_state WHERE account_id=?", "DELETE FROM position_loss_alert_state WHERE account_id=?", "DELETE FROM account_health WHERE account_id=?", "DELETE FROM position_reconciliation WHERE account_id=?", "DELETE FROM risk_breakers WHERE scope=?", "DELETE FROM alerts WHERE scope=?"} {
+		for _, query := range []string{"DELETE FROM account_copy_limits WHERE account_id=?", "DELETE FROM account_lead_profiles WHERE account_id=?", "DELETE FROM margin_alert_state WHERE account_id=?", "DELETE FROM position_loss_alert_state WHERE account_id=?", "DELETE FROM account_health WHERE account_id=?", "DELETE FROM position_reconciliation WHERE account_id=?", "DELETE FROM risk_breakers WHERE scope=?", "DELETE FROM alerts WHERE scope=?"} {
 			value := item
 			if query == "DELETE FROM risk_breakers WHERE scope=?" || query == "DELETE FROM alerts WHERE scope=?" {
 				value = fmt.Sprintf("account:%v", item)

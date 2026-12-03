@@ -79,6 +79,10 @@ func (c *FuturesClient) CachedLeverage(ctx context.Context, symbol string) (Leve
 	if cached, ok := leverages.get(key); ok {
 		return cached, nil
 	}
+	return c.leverage(ctx, symbol)
+}
+
+func (c *FuturesClient) leverage(ctx context.Context, symbol string) (LeverageInfo, error) {
 	var configs []struct {
 		Symbol      string          `json:"symbol"`
 		Leverage    json.RawMessage `json:"leverage"`
@@ -97,7 +101,7 @@ func (c *FuturesClient) CachedLeverage(ctx context.Context, symbol string) (Leve
 			MaxLeverage: jsonNumberString(config.MaxLeverage),
 			MarginType:  string(config.MarginType),
 		}
-		leverages.put(key, info)
+		leverages.put(c.key+"|"+symbol, info)
 		return info, nil
 	}
 	return LeverageInfo{}, nil

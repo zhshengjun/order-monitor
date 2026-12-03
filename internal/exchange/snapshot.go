@@ -25,7 +25,7 @@ type PreflightSnapshot struct {
 
 // Snapshot gathers balances, positions, position mode, market rules, the book
 // ticker, and (for opens) the mark price and leverage in parallel.
-func (c *FuturesClient) Snapshot(ctx context.Context, symbol string, requireMark bool) (PreflightSnapshot, error) {
+func (c *FuturesClient) Snapshot(ctx context.Context, symbol string, requireMark, freshLeverage bool) (PreflightSnapshot, error) {
 	var snapshot PreflightSnapshot
 	var balancesErr, positionsErr, modeErr, rulesErr, marketErr, leverageErr error
 	var wg sync.WaitGroup
@@ -54,7 +54,11 @@ func (c *FuturesClient) Snapshot(ctx context.Context, symbol string, requireMark
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			info, err := c.CachedLeverage(ctx, symbol)
+			loadLeverage := c.CachedLeverage
+			if freshLeverage {
+				loadLeverage = c.leverage
+			}
+			info, err := loadLeverage(ctx, symbol)
 			leverageErr = err
 			snapshot.Leverage = info.Leverage
 			if leverageErr == nil && snapshot.Leverage == "" {

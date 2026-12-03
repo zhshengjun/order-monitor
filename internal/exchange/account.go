@@ -17,9 +17,10 @@ type FuturesBalance struct {
 }
 
 type FuturesPosition struct {
-	Symbol string `json:"symbol"`
-	Side   string `json:"positionSide"`
-	Amount string `json:"positionAmt"`
+	Symbol        string `json:"symbol"`
+	Side          string `json:"positionSide"`
+	Amount        string `json:"positionAmt"`
+	InitialMargin string `json:"positionInitialMargin"`
 }
 
 type SymbolRules struct {

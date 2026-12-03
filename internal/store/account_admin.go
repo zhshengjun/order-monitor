@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math/big"
 	"strings"
 	"unicode/utf8"
 
@@ -11,12 +12,13 @@ import (
 )
 
 type AccountInput struct {
-	ID              *int64       `json:"account_id"`
-	Name            string       `json:"name"`
-	Key             string       `json:"api_key"`
-	Secret          string       `json:"api_secret"`
-	LeadPortfolioID *string      `json:"lead_portfolio_id"`
-	LeadProfile     LeaderDetail `json:"-"`
+	ID                     *int64       `json:"account_id"`
+	Name                   string       `json:"name"`
+	Key                    string       `json:"api_key"`
+	Secret                 string       `json:"api_secret"`
+	LeadPortfolioID        *string      `json:"lead_portfolio_id"`
+	PositionMarginLimitPct *string      `json:"position_margin_limit_pct"`
+	LeadProfile            LeaderDetail `json:"-"`
 }
 
 func (s *SQLiteStore) SaveAccount(ctx context.Context, in AccountInput) error {
@@ -42,6 +44,14 @@ func (s *SQLiteStore) saveAccount(ctx context.Context, in AccountInput, previous
 	}
 	if in.ID != nil && *in.ID <= 0 {
 		return InputError("账号参数错误")
+	}
+	var limit string
+	if in.PositionMarginLimitPct != nil {
+		value, err := decimal(*in.PositionMarginLimitPct)
+		if err != nil || value.Cmp(big.NewRat(100, 1)) > 0 {
+			return InputError("单持仓保证金上限必须为 0～100")
+		}
+		limit = decimalString(value)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -99,6 +109,10 @@ func (s *SQLiteStore) saveAccount(ctx context.Context, in AccountInput, previous
 				current_copy_count=excluded.current_copy_count,max_copy_count=excluded.max_copy_count,copy_aum=excluded.copy_aum`,
 				accountID, portfolio, in.LeadProfile.AvatarURL, in.LeadProfile.CurrentCopyCount, in.LeadProfile.MaxCopyCount, in.LeadProfile.CopyAUM.String())
 		}
+	}
+	if err == nil && limit != "" {
+		_, err = tx.ExecContext(ctx, `INSERT INTO account_copy_limits(account_id,position_margin_limit_pct) VALUES(?,?)
+			ON CONFLICT(account_id) DO UPDATE SET position_margin_limit_pct=excluded.position_margin_limit_pct`, accountID, limit)
 	}
 	return finishAccountSave(tx, err)
 }

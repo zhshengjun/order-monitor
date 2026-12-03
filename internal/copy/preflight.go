@@ -67,6 +67,9 @@ func (s *Service) preparePending(ctx context.Context, task PendingCopy, c *Futur
 			return prepared, err
 		}
 		in.LeaderBalance = savedBalance
+		if err = s.loadPositionMarginLimit(ctx, task, &in); err != nil {
+			return prepared, err
+		}
 		if in.LeaderBalance != task.LeaderBalance {
 			if _, err = s.DB().ExecContext(ctx, "UPDATE copy_tasks SET lead_balance=? WHERE id=? AND state='pending'", in.LeaderBalance, task.ID); err != nil {
 				return prepared, err
@@ -77,7 +80,8 @@ func (s *Service) preparePending(ctx context.Context, task PendingCopy, c *Futur
 	// The read-only preflight calls are independent, so they run together. The
 	// exchange metadata (rules, mode, leverage) is cached separately, which
 	// removes most requests from the critical path.
-	snapshot, err := c.Snapshot(ctx, in.Key.Symbol, task.Action == "open")
+	limited := in.PositionMarginLimitPct != "" && in.PositionMarginLimitPct != "0"
+	snapshot, err := c.Snapshot(ctx, in.Key.Symbol, task.Action == "open", limited)
 	if err != nil {
 		return prepared, err
 	}
@@ -88,6 +92,23 @@ func (s *Service) preparePending(ctx context.Context, task PendingCopy, c *Futur
 	in.Leverage = snapshot.Leverage
 	positions := snapshot.Positions
 	if task.Action == "open" {
+		if limited {
+			in.ExistingPositionMargin = "0"
+			matched := false
+			for _, position := range positions {
+				qty, err := PositionAmount([]FuturesPosition{position}, in.Key.Symbol, in.Key.PositionSide)
+				if err != nil {
+					return prepared, err
+				}
+				if qty != "0" {
+					if matched {
+						return prepared, errors.New("同方向持仓数据重复")
+					}
+					matched = true
+					in.ExistingPositionMargin = position.InitialMargin
+				}
+			}
+		}
 		opposite := "SHORT"
 		if in.Key.PositionSide == "SHORT" {
 			opposite = "LONG"
@@ -115,6 +136,28 @@ func (s *Service) preparePending(ctx context.Context, task PendingCopy, c *Futur
 	}
 	prepared.Order, err = PlanOrder(in)
 	return prepared, err
+}
+
+func (s *Service) loadPositionMarginLimit(ctx context.Context, task PendingCopy, in *PlanInput) error {
+	err := s.DB().QueryRowContext(ctx, `SELECT position_margin_limit_pct FROM account_copy_limits WHERE account_id=?`, task.AccountID).Scan(&in.PositionMarginLimitPct)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && in.PositionMarginLimitPct == "0") {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var unresolved bool
+	err = s.DB().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM copy_tasks
+		WHERE account_id=? AND state='submitted' AND action='open'
+		AND json_extract(body,'$.symbol')=? AND json_extract(body,'$.positionSide')=?)`,
+		task.AccountID, in.Key.Symbol, in.Key.PositionSide).Scan(&unresolved)
+	if err != nil {
+		return err
+	}
+	if unresolved {
+		return errors.New("同方向有开仓订单待确认，无法核算单持仓保证金上限")
+	}
+	return nil
 }
 
 // leaderBalanceMaxAge is how old a saved leader balance may be for the copy

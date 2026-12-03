@@ -24,6 +24,7 @@ type PlanInput struct {
 	Cumulative                                                    *Signal
 	AlreadyFilled, LeaderBefore, Attributed                       string
 	ActualPosition, OppositePosition                              string
+	PositionMarginLimitPct, ExistingPositionMargin                string
 	LeaderBalance, WalletBalance, Available, Leverage, Multiplier string
 	HedgeMode                                                     bool
 	Market                                                        Market
@@ -165,11 +166,34 @@ func planOpen(in PlanInput, price, step, minimum *big.Rat) (*big.Rat, error) {
 			return nil, errors.New("增量不足最小下单量，暂不加仓")
 		}
 	}
+	marginPrice := larger(price, mark)
+	if in.PositionMarginLimitPct != "" && in.PositionMarginLimitPct != "0" {
+		limit, err := positiveDecimal(in.PositionMarginLimitPct, "单持仓保证金上限")
+		if err != nil || limit.Cmp(big.NewRat(100, 1)) > 0 {
+			return nil, errors.New("单持仓保证金上限无效")
+		}
+		existing, err := decimal(in.ExistingPositionMargin)
+		if err != nil {
+			return nil, errors.New("未获取到有效的当前持仓初始保证金")
+		}
+		room := new(big.Rat).Mul(parsed[2], limit)
+		room.Quo(room, big.NewRat(100, 1)).Sub(room, existing)
+		if room.Sign() <= 0 {
+			return nil, errors.New("当前持仓已达到保证金上限")
+		}
+		maxIncrease := roundStep(room.Mul(room, leverage).Quo(room, marginPrice), step, false)
+		if maxIncrease.Cmp(minimum) < 0 {
+			return nil, errors.New("单持仓保证金剩余额度不足最小下单量")
+		}
+		if quantity.Cmp(maxIncrease) > 0 {
+			quantity = maxIncrease
+		}
+	}
 	available, err := decimal(in.Available)
 	if err != nil {
 		return nil, fmt.Errorf("未获取到有效的 USDT 钱包余额或可用余额")
 	}
-	margin := new(big.Rat).Mul(quantity, larger(price, mark))
+	margin := new(big.Rat).Mul(quantity, marginPrice)
 	if margin.Quo(margin, leverage).Cmp(available) > 0 {
 		return nil, errors.New("跟单所需保证金超过可用余额")
 	}
